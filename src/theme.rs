@@ -107,6 +107,8 @@ enum Kind {
     Nums(usize, &'static str),
     /// One of these words.
     Choice(&'static [&'static str]),
+    /// A count of `#rgb` or `#rrggbb` colors.
+    Colors(usize),
 }
 
 /// Every token but `--mddog-base` and the `OPTIONAL` ones, without the `--mddog-` prefix. GitHub's themes set them all, so any other theme can leave some out.
@@ -132,7 +134,12 @@ const TOKENS: &[(&str, Kind)] = &[
     ("layout", Kind::Choice(&["github", "obsidian"])),
 ];
 
-const OPTIONAL: &[(&str, Kind)] = &[("code-fg", Kind::Color), ("inline-code-size", Kind::Nums(1, "a positive number such as 1"))];
+const OPTIONAL: &[(&str, Kind)] = &[
+    ("code-fg", Kind::Color),
+    ("inline-code-size", Kind::Nums(1, "a positive number such as 1")),
+    // One color per heading level, `h1` to `h6`. Unset, `h1` to `h5` take `heading`.
+    ("heading-colors", Kind::Colors(6)),
+];
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -141,6 +148,7 @@ pub enum Value {
     Weights([u16; 6]),
     Nums(Vec<f32>),
     Choice(&'static str),
+    Colors(Vec<Rgb>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -197,6 +205,14 @@ impl Theme {
 
     pub fn inline_code_size(&self) -> f32 {
         self.number(if self.tokens.contains_key("inline-code-size") { "inline-code-size" } else { "code-size" })
+    }
+
+    /// An optional list of colors, by its name without `--mddog-`. None when the theme and its bases leave it out.
+    pub fn colors(&self, name: &str) -> Option<&[Rgb]> {
+        match self.tokens.get(name)? {
+            Value::Colors(c) => Some(c),
+            v => panic!("{name} is {v:?}, not colors"),
+        }
     }
 
     pub fn heading_scale(&self) -> [f32; 6] {
@@ -318,6 +334,10 @@ fn read(name: &str, css: &str, fill: &dyn Fn(bool) -> BTreeMap<&'static str, Val
         None => fill(dark),
     };
     let mut unknown = base.as_ref().map_or_else(Vec::new, |b| b.unknown.clone());
+    // A theme that sets one heading color means it for every level, over the levels its base colors apart.
+    if last("--mddog-heading").is_some() && last("--mddog-heading-colors").is_none() {
+        tokens.remove("heading-colors");
+    }
     for (p, value) in &decls {
         if matches!(p.as_str(), "color-scheme" | "--mddog-base") {
             continue;
@@ -344,6 +364,7 @@ fn expected(kind: Kind) -> String {
         Kind::Weights => "six font weights from 100 to 900, one per heading level, such as 700 680 660 640 620 600".into(),
         Kind::Nums(_, what) => what.into(),
         Kind::Choice(words) => words.join(" or "),
+        Kind::Colors(_) => "six hex colors, one per heading level, such as #fe8019 #fe8019 #fabd2f #b8bb26 #8ec07c #83a598".into(),
     }
 }
 
@@ -364,6 +385,10 @@ fn value_of(kind: Kind, v: &str) -> Option<Value> {
             (nums.len() == n).then_some(Value::Nums(nums))
         }
         Kind::Choice(words) => words.iter().find(|w| **w == v).map(|w| Value::Choice(w)),
+        Kind::Colors(n) => {
+            let colors: Vec<Rgb> = v.split_whitespace().map(|c| rgb(c).filter(|_| matches!(c.len(), 4 | 7))).collect::<Option<_>>()?;
+            (colors.len() == n).then_some(Value::Colors(colors))
+        }
     }
 }
 
@@ -470,6 +495,24 @@ mod tests {
         assert_eq!(t.fonts("font-code"), light.fonts("font-code"));
         let t = parse("y.css", ":root{color-scheme:dark}").unwrap();
         assert_eq!(t.palette, builtin("github-dark").unwrap().palette);
+    }
+
+    #[test]
+    fn heading_colors_set_one_color_per_level() {
+        let t = parse("x.css", ":root{color-scheme:dark;--mddog-heading-colors:#fe8019 #fe8019 #fabd2f #b8bb26 #8ec07c #83a598}").unwrap();
+        assert_eq!(t.colors("heading-colors"), Some(&[0xfe8019, 0xfe8019, 0xfabd2f, 0xb8bb26, 0x8ec07c, 0x83a598][..]));
+        // GitHub's themes leave them out, so every level keeps --mddog-heading.
+        assert_eq!(builtin("github-dark").unwrap().colors("heading-colors"), None);
+        let e = parse("x.css", ":root{color-scheme:dark;--mddog-heading-colors:#111 #222}").unwrap_err();
+        assert!(e.starts_with("x.css: --mddog-heading-colors: expected six hex colors"), "{e}");
+    }
+
+    #[test]
+    fn a_heading_color_drops_the_base_s_heading_colors() {
+        let base = parse("b.css", ":root{color-scheme:dark;--mddog-heading-colors:#111 #222 #333 #444 #555 #666}").unwrap();
+        let t = read("x.css", ":root{--mddog-base:b.css;--mddog-heading:#abcdef}", &|_| unreachable!(), &mut |_| Ok(base.clone())).unwrap();
+        assert_eq!(t.colors("heading-colors"), None);
+        assert_eq!(t.color("heading"), 0xabcdef);
     }
 
     #[test]

@@ -350,7 +350,7 @@ impl<'a> Layouter<'a> {
                 }
                 let lv = (*l as usize - 1).min(5);
                 let em = self.th.heading_scale[lv];
-                let color = if *l == 6 { self.th.heading_6 } else { self.th.heading };
+                let color = self.th.heading_colors[lv];
                 let tc =
                     TextStyle { size: 16.0 * s * em, color, bits: weight(self.th.heading_weight[lv]), lh: self.th.heading_line_height[lv], align: self.align, track: self.th.heading_tracking[lv] };
                 self.page.anchors.entry(id.clone()).or_insert(*y);

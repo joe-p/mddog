@@ -78,7 +78,7 @@ For example, this gives `obsidian-dark` a navy background and keeps the rest of 
 
 Your theme takes its base's `color-scheme`. A different `color-scheme`, or a chain of bases that loops, stops mddog with an error.
 
-The built-in themes in [`assets/themes/`](https://github.com/qu8n/mddog/tree/main/assets/themes) work as examples. The two GitHub themes set every token except the optional `--mddog-code-fg` and `--mddog-inline-code-size`.
+The built-in themes in [`assets/themes/`](https://github.com/qu8n/mddog/tree/main/assets/themes) work as examples. The two GitHub themes set every token except the optional `--mddog-code-fg`, `--mddog-inline-code-size` and `--mddog-heading-colors`.
 
 ## Tokens
 
@@ -100,8 +100,9 @@ The built-in themes in [`assets/themes/`](https://github.com/qu8n/mddog/tree/mai
 | Token | Colors |
 |---|---|
 | `--mddog-text` | body text |
-| `--mddog-text-muted` | level 6 headings and other quiet text |
-| `--mddog-heading` | headings 1 to 5 |
+| `--mddog-text-muted` | level 6 headings in the `github` layout, and other quiet text |
+| `--mddog-heading` | headings 1 to 5, and level 6 in the `obsidian` layout |
+| `--mddog-heading-colors` | optional: six colors, one per heading level from `h1` to `h6`. Unset, each level takes `--mddog-heading`, except `h6` in the `github` layout, which takes `--mddog-text-muted`. A theme that sets `--mddog-heading` alone drops its base's `--mddog-heading-colors` |
 | `--mddog-link` | links |
 | `--mddog-accent` | the quote bar and done checkboxes in the `obsidian` layout |
 | `--mddog-code-bg` | the background of inline code |
