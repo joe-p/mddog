@@ -289,6 +289,18 @@ fn tmux_that_never_answers_is_refused() {
 }
 
 #[test]
+fn tmux_without_images_says_how_to_get_one_with_images() {
+    let path = fake_tmux("tmux-3.8", "echo \" $(date +%s) 256,clipboard,kittygraphics,sync\"");
+    let Viewer { mut child, out, .. } = open(GFM, 80, &[("TMUX", "/tmp/tmux-1/default,1,0"), ("PATH", &path)]);
+    let exit = exits_within(&mut child, LIMIT);
+    let _ = child.kill();
+    assert_eq!(exit, Some(false), "a tmux without images wasn't refused");
+    let text = String::from_utf8_lossy(&out.lock().unwrap()).replace(['\r', '\n'], "");
+    assert!(text.contains("brew install --HEAD tmux"), "the refusal doesn't say how to get a tmux with images: {text}");
+    assert!(text.contains("--enable-images"), "the refusal doesn't say how to build a tmux with images: {text}");
+}
+
+#[test]
 fn tmux_that_learns_the_terminal_late_runs() {
     let script = "dir=$(dirname \"$0\")\nif [ -e \"$dir/asked\" ]; then echo \"1 $(date +%s) 256,kittygraphics\"; else touch \"$dir/asked\"; echo \"1 $(date +%s) 256\"; fi";
     let path = fake_tmux("tmux-late", script);

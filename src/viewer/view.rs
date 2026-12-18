@@ -44,7 +44,9 @@ const SUPPORTED: &str = "Ghostty, Herdr, iTerm2, Kitty, Konsole, WezTerm, or Rex
 /// Why mddog won't run here, when the environment alone tells. Checked before anything goes to the terminal.
 pub fn refusal() -> Option<String> {
     Some(match term::refused_by_env(|k| std::env::var_os(k), term::tmux_shows_images)? {
-        term::Refused::Tmux => format!("mdd: this tmux doesn't pass images through. mddog needs tmux 3.9 or later, built with images, running in {SUPPORTED}."),
+        term::Refused::Tmux => format!(
+            "mdd: this tmux can't pass images through. Requires more recent, unreleased tmux changes. Install it with `brew install --HEAD tmux` or build from source with `./configure --enable-images`. Run it in {SUPPORTED}."
+        ),
         term::Refused::Zellij => {
             "mdd: mddog doesn't support zellij yet because zellij 0.46 leaves old images on screen when the page scrolls (zellij-org/zellij#5648). Run mdd outside zellij.".to_string()
         }

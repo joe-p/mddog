@@ -42,7 +42,7 @@ In a 🚫 cell, run `mdd README.md`, `mdd`, and `cat README.md | mdd`. Each must
 
 The refusal messages:
 
-- tmux without images: "mdd: this tmux doesn't pass images through. mddog needs tmux 3.9 or later, built with images, running in Ghostty, Herdr, iTerm2, Kitty, Konsole, WezTerm, or Rex."
+- tmux without images: "mdd: this tmux can't pass images through. Requires more recent, unreleased tmux changes. Install it with `brew install --HEAD tmux` or build from source with `./configure --enable-images`. Run it in Ghostty, Herdr, iTerm2, Kitty, Konsole, WezTerm, or Rex."
 - zellij: "mdd: mddog doesn't support zellij yet because zellij 0.45 garbles scrolled images (zellij-org/zellij#5573 and #5648). Run mdd outside zellij."
 - Warp: "mdd: Warp doesn't support image cropping, which mddog requires for scrolling. Use Ghostty, Herdr, iTerm2, Kitty, Konsole, WezTerm, or Rex."
 
