@@ -176,6 +176,11 @@ pub enum Block {
         line: u32,
     },
     Align(Align, Vec<Block>),
+    Dir {
+        rtl: bool,
+        own: bool,
+        blocks: Vec<Block>,
+    },
     Footnotes(Vec<(usize, String, Vec<Block>)>),
 }
 
@@ -185,7 +190,9 @@ pub fn walk_shown<'a>(blocks: &'a [Block], f: &mut impl FnMut(&'a Block)) {
     for b in blocks {
         f(b);
         match b {
-            Block::Quote(bs) | Block::Alert { body: bs, fold: None | Some((true, _)), .. } | Block::Align(_, bs) | Block::Details { body: bs, open: true, .. } => walk_shown(bs, f),
+            Block::Quote(bs) | Block::Alert { body: bs, fold: None | Some((true, _)), .. } | Block::Align(_, bs) | Block::Dir { blocks: bs, .. } | Block::Details { body: bs, open: true, .. } => {
+                walk_shown(bs, f);
+            }
             Block::List { items, .. } => items.iter().for_each(|i| walk_shown(&i.blocks, f)),
             Block::Footnotes(notes) => notes.iter().for_each(|n| walk_shown(&n.2, f)),
             _ => {}
@@ -208,7 +215,7 @@ enum FrameKind {
     Item,
     List(Option<u64>),
     Details { open: bool, id: usize },
-    Align(Option<Align>, String),
+    Align(Option<Align>, String, Option<bool>),
     Heading(u8, String),
     Foot(String),
 }
@@ -226,10 +233,11 @@ struct Frame {
     head: Option<String>,
     /// The source line an item, heading, quote or `<details>` starts on.
     line: u32,
+    dir: Option<bool>,
 }
 
 fn frame(kind: FrameKind) -> Frame {
-    Frame { kind, blocks: vec![], summary: vec![], task: None, loose: false, items: vec![], marker: None, head: None, line: 0 }
+    Frame { kind, blocks: vec![], summary: vec![], task: None, loose: false, items: vec![], marker: None, head: None, line: 0, dir: None }
 }
 
 /// An alert's `[!KIND]` marker as the source has it.
@@ -402,7 +410,7 @@ impl Builder {
         let v = std::mem::take(&mut self.inl);
         let v = finish_inlines(v, &mut self.links);
         if v.iter().any(|i| !matches!(i, Inline::Text(t, _) if t.trim().is_empty()) && !matches!(i, Inline::Soft)) {
-            let in_p = matches!(self.stack.last().map(|f| &f.kind), Some(FrameKind::Align(_, n)) if n == "p");
+            let in_p = matches!(self.stack.last().map(|f| &f.kind), Some(FrameKind::Align(_, n, _)) if n == "p");
             self.push_block(if self.raw && !in_p { Block::Text(v, self.inl_at) } else { Block::Para(v, self.inl_at) });
         }
     }
@@ -433,7 +441,7 @@ impl Builder {
 
     fn end_html_container(&mut self, name: &str) {
         let pos = self.stack.iter().rposition(|f| match &f.kind {
-            FrameKind::Align(_, n) => *n == name,
+            FrameKind::Align(_, n, _) => *n == name,
             FrameKind::Details { .. } => name == "details",
             FrameKind::Heading(..) => name.len() == 2 && name.starts_with('h'),
             _ => false,
@@ -446,7 +454,7 @@ impl Builder {
             self.close_frame();
         }
         self.close_frame();
-        if matches!(self.stack.last().map(|f| &f.kind), Some(FrameKind::Align(_, n)) if is_heading(n) && is_heading(name)) {
+        if matches!(self.stack.last().map(|f| &f.kind), Some(FrameKind::Align(_, n, _)) if is_heading(n) && is_heading(name)) {
             self.close_frame();
         }
     }
@@ -474,14 +482,23 @@ impl Builder {
             self.end_summary();
         }
         let f = self.pop_frame();
-        if matches!(&f.kind, FrameKind::Align(_, n) if n == "picture") {
+        if matches!(&f.kind, FrameKind::Align(_, n, _) if n == "picture") {
             self.picture = None;
         }
         let blocks = f.blocks;
         let b = match f.kind {
-            FrameKind::Align(a, _) => {
-                let inherited = self.stack.iter().rev().find_map(|f| if let FrameKind::Align(Some(a), _) = f.kind { Some(a) } else { None }).unwrap_or_default();
-                let Some(a) = a.filter(|&a| a != inherited) else {
+            FrameKind::Align(a, name, dir) => {
+                let own = name == "p" || is_heading(&name);
+                let outer = self.stack.iter().rev().take_while(|f| !matches!(f.kind, FrameKind::Item | FrameKind::List(_))).find_map(|f| match f.kind {
+                    FrameKind::Align(.., Some(d)) => Some(d),
+                    _ => f.dir,
+                });
+                let blocks: Vec<Block> = match dir.filter(|_| own || dir != outer) {
+                    Some(rtl) => blocks.into_iter().map(|b| Block::Dir { rtl, own, blocks: vec![b] }).collect(),
+                    None => blocks,
+                };
+                let inherited = self.stack.iter().rev().find_map(|f| if let FrameKind::Align(Some(a), _, _) = f.kind { Some(a) } else { None });
+                let Some(a) = a.filter(|_| a != inherited && !blocks.is_empty()) else {
                     for b in blocks {
                         self.push_block(b);
                     }
@@ -489,7 +506,13 @@ impl Builder {
                 };
                 Block::Align(a, blocks)
             }
-            FrameKind::Details { open, id } => Block::Details { summary: f.summary, open, body: blocks, id, line: f.line },
+            FrameKind::Details { open, id } => {
+                let details = Block::Details { summary: f.summary, open, body: blocks, id, line: f.line };
+                match f.dir {
+                    Some(rtl) => Block::Dir { rtl, own: false, blocks: vec![details] },
+                    None => details,
+                }
+            }
             FrameKind::Quote(k) => match (k, self.callouts) {
                 (_, Callouts::Obsidian) => self.callout(f.head.as_deref(), blocks, f.line).unwrap_or_else(Block::Quote),
                 (None, Callouts::Github) => Block::Quote(blocks),
@@ -556,7 +579,7 @@ impl Builder {
                 self.flush();
                 self.details_n += 1;
                 let id = self.details_n;
-                self.stack.push(Frame { line: self.at, ..frame(FrameKind::Details { open: attr("open").is_some(), id }) });
+                self.stack.push(Frame { line: self.at, dir: html_dir(attr("dir").as_deref()), ..frame(FrameKind::Details { open: attr("open").is_some(), id }) });
             }
             "summary" => {
                 self.flush();
@@ -565,7 +588,7 @@ impl Builder {
             }
             "div" | "p" | "center" | "section" | "article" | "header" | "footer" | "main" | "nav" | "figure" | "figcaption" | "picture" => {
                 self.flush();
-                self.stack.push(frame(FrameKind::Align(html_align(name, attr("align").as_deref()), name.to_string())));
+                self.stack.push(frame(FrameKind::Align(html_align(name, attr("align").as_deref()), name.to_string(), html_dir(attr("dir").as_deref()))));
                 if name == "picture" {
                     self.picture = Some(Pic::Open);
                 }
@@ -581,8 +604,9 @@ impl Builder {
             }
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 self.flush();
-                if let Some(a) = html_align(name, attr("align").as_deref()) {
-                    self.stack.push(frame(FrameKind::Align(Some(a), name.to_string())));
+                let (align, dir) = (html_align(name, attr("align").as_deref()), html_dir(attr("dir").as_deref()));
+                if align.is_some() || dir.is_some() {
+                    self.stack.push(frame(FrameKind::Align(align, name.to_string(), dir)));
                 }
                 let l = name[1..].parse().unwrap_or(1);
                 self.stack.push(Frame { line: self.at, ..frame(FrameKind::Heading(l, String::new())) });
@@ -599,7 +623,7 @@ impl Builder {
                 let link = self.link.last().copied().unwrap_or(0);
                 if self.in_image.is_none() {
                     let own = src.clone();
-                    let child = matches!(self.stack.last().map(|f| &f.kind), Some(FrameKind::Align(_, n)) if n == "picture");
+                    let child = matches!(self.stack.last().map(|f| &f.kind), Some(FrameKind::Align(_, n, _)) if n == "picture");
                     if child && let Some(Pic::Chosen(url)) = self.picture.replace(Pic::Used) {
                         src = url;
                     }
@@ -713,6 +737,14 @@ fn html_align(name: &str, attr: Option<&str>) -> Option<Align> {
         ("center", _) | (_, Some("center")) => Some(Align::Center),
         (_, Some("right")) => Some(Align::Right),
         (_, Some("left")) => Some(Align::Left),
+        _ => None,
+    }
+}
+
+fn html_dir(attr: Option<&str>) -> Option<bool> {
+    match attr.map(str::to_ascii_lowercase).as_deref() {
+        Some("rtl") => Some(true),
+        Some("ltr") => Some(false),
         _ => None,
     }
 }
@@ -1390,7 +1422,7 @@ fn display_paras(bs: &mut [Block]) {
                     *b = Block::Math(inner.to_string(), *line);
                 }
             }
-            Block::Quote(c) | Block::Alert { body: c, .. } | Block::Align(_, c) | Block::Details { body: c, .. } => display_paras(c),
+            Block::Quote(c) | Block::Alert { body: c, .. } | Block::Align(_, c) | Block::Dir { blocks: c, .. } | Block::Details { body: c, .. } => display_paras(c),
             Block::List { items, .. } => items.iter_mut().for_each(|i| display_paras(&mut i.blocks)),
             Block::Footnotes(f) => f.iter_mut().for_each(|f| display_paras(&mut f.2)),
             _ => {}

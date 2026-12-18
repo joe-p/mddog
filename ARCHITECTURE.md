@@ -68,6 +68,7 @@ The renderer. It turns Markdown into pixels and knows nothing about terminals. I
 - `scheme`: the light or dark image variant, from a `<picture>` source's media query, `srcset` and type, or GitHub's `#gh-dark-mode-only` and `#gh-light-mode-only` fragments. `doc` picks the variant for the theme's `color-scheme` while it parses, so the rest of the pipeline sees one image.
 - `svg`: SVG parsing and drawing, for SVG images, diagrams, and icons. An SVG image takes the `@media (prefers-color-scheme: …)` blocks that match the theme's `color-scheme`: its `<style>` text is rewritten before resvg parses it, since resvg skips at-rules. `icons`: the alert and button icons.
 - `text`: fonts, text measuring, and text drawing. It is the platform seam for text, chosen by `cfg`: `text/coretext.rs` uses CoreText on macOS, and `text/cosmic.rs` uses cosmic-text on Linux. On Linux, generic families such as `system-ui` and `monospace` resolve through `fc-match`, with a fixed list of fonts when fontconfig is missing.
+- `bidi`: the order of right-to-left and mixed text, from the Unicode Bidirectional Algorithm. `layout` orders the words of each line with it, and keeps the page's text in reading order for search and copy.
 - `layout` and `page`: a `Doc` to a `Page`. A `Page` is a display list of rects, text runs, images, and paths, plus what the viewer asks about: links, anchors, headings, buttons, wide blocks, and the page's text.
 - `raster`: draws the part of the display list that touches a tile, then the overlay on top. It draws through the `Canvas` seam, chosen by `cfg`: `canvas_cg.rs` uses CoreGraphics on macOS, and `canvas_skia.rs` uses tiny-skia on Linux.
 - `theme`: flattens a `theme::Theme` into the fields that layout reads, and picks the `Look` (GitHub or Obsidian) where the two looks draw a part differently.
@@ -92,6 +93,7 @@ The interactive viewer and the file list.
 - `view.rs`: `Viewer`, the viewer itself. It runs the event loop, owns the `Engine`, writes to the terminal, and carries out the actions that `App` returns. `Viewer::show` is the one path that draws the page.
 - `app.rs`: `App`, the state machine that turns a key or mouse event into `Action`s (scroll, glide, search, contents, history).
 - `chrome.rs` and `keys.rs`: the status row, the contents sidebar, and the `?` screen, drawn as terminal text from `App`. `keys.rs` is the one list of keys that the `?` screen shows, and a test in `app.rs` fails when a key it lists does nothing.
+- `kitty_order.rs`: puts right-to-left words of the terminal text (contents panel, file list, status row) in display order, for kitty only. kitty shapes such words but doesn't reorder them. It can go once mddog turns on kitty's own support (its issue 2109, merged after 0.51.1).
 - `cache.rs`: `Cache`, the tiles the terminal holds: their ids, the bytes they use, which to free, and the bands used under herdr and Rex.
 - `position.rs`: keeps the view on the same content when the page is laid out again.
 - `loading.rs`: the skeleton that shows while a slow file loads.

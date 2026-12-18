@@ -48,6 +48,13 @@ pub struct Item {
     /// 0 = fixed, else index into `Page::hscroll` plus one.
     pub clip: u16,
     pub k: Kind,
+    pub phrases: Vec<Phrase>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Phrase {
+    pub id: usize,
+    pub in_rtl: bool,
 }
 
 pub struct LinkRect {
@@ -71,6 +78,7 @@ pub struct HScroll {
     pub w: f32,
     pub h: f32,
     pub max: f32,
+    pub start: f32,
     /// The scroll bar's top, in device px from the page's top.
     pub bar_y: f32,
 }

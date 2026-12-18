@@ -892,6 +892,7 @@ dependencies = [
  "tree-sitter-ruby",
  "tree-sitter-rust",
  "tree-sitter-typescript",
+ "unicode-bidi",
  "unicode-segmentation",
  "unicode-width",
  "ureq",

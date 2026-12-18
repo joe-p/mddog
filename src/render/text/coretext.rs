@@ -1,4 +1,5 @@
 use super::*;
+use crate::render::bidi;
 use crate::render::canvas::Canvas;
 use core_foundation::attributed_string::CFMutableAttributedString;
 use core_foundation::base::{CFRange, TCFType};
@@ -102,23 +103,32 @@ impl Fonts {
     }
 
     pub fn measure(&mut self, k: FontKey, s: &str) -> f32 {
+        let (k, s) = shaped(k, s);
+        let s = &*s;
         self.line(k, s).width
     }
 
     /// x offset of the char at `idx` (in chars) from the start of the string.
     pub fn char_x(&mut self, k: FontKey, s: &str, idx: usize) -> f32 {
-        let total = s.chars().count();
+        let idx = if idx > 0 { idx + k.lead.chars().count() } else { 0 };
+        let (k, s) = shaped(k, s);
+        let s = &*s;
+        let idx = past_hidden(s, idx);
+        let (total, w) = (s.chars().count(), self.measure(k, s));
+        let (start, end) = if bidi::starts_rtl(s) == Some(true) { (w, 0.0) } else { (0.0, w) };
         if idx == 0 {
-            return 0.0;
+            return start;
         }
         if idx >= total {
-            return self.measure(k, s);
+            return end;
         }
         let u16idx: usize = s.chars().take(idx).map(char::len_utf16).sum();
         self.line(k, s).line.get_string_offset_for_string_index(u16idx as isize) as f32
     }
 
     pub fn draw(&mut self, c: &mut Canvas, k: FontKey, s: &str, x: f32, y: f32) {
+        let (k, s) = shaped(k, s);
+        let s = &*s;
         let l = self.line(k, s);
         let ctx = &c.ctx;
         let (x, y) = (f64::from(x), f64::from(y));
@@ -780,6 +790,19 @@ mod emoji_tests {
             let t = k.tracked(0.1);
             assert!((f.measure(t, "a✅b") - f.measure(k, "a✅b") - 3.0 * (f.measure(t, "ab") - f.measure(k, "ab")) / 2.0).abs() < 0.01, "letter-spacing follows the emoji too at {scale}x");
         }
+    }
+
+    #[test]
+    fn caret_offsets_follow_the_text_direction() {
+        let mut f = Fonts::new();
+        let k = FontKey::new(16.0, 0);
+        for (s, rtl) in [("abc", false), ("שלום", true), ("abc שלום", false)] {
+            let w = f.measure(k, s);
+            let ends = [f.char_x(k, s, 0), f.char_x(k, s, s.chars().count())];
+            assert_eq!(ends, if rtl { [w, 0.0] } else { [0.0, w] }, "{s}");
+        }
+        let xs: Vec<f32> = (0..=4).map(|i| f.char_x(k, "שלום", i)).collect();
+        assert!(xs.windows(2).all(|p| p[0] > p[1]), "{xs:?}");
     }
 
     #[test]

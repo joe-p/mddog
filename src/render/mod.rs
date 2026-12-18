@@ -1,5 +1,6 @@
 //! The renderer: Markdown to a display list, drawn with CoreText and CoreGraphics.
 
+pub mod bidi;
 #[cfg_attr(target_os = "macos", path = "canvas_cg.rs")]
 #[cfg_attr(not(target_os = "macos"), path = "canvas_skia.rs")]
 mod canvas;

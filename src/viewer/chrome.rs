@@ -1,6 +1,7 @@
 use super::app::{self, App, Hint};
 use super::keys::{self, Bind, Cmd, Keymap};
 use super::themes;
+use crate::render::bidi;
 use crate::term;
 use crate::theme::{Palette, bg, fg};
 
@@ -58,7 +59,7 @@ impl Chrome<'_> {
         }
         let hw = hints_width(&hints);
         let room = cols.saturating_sub(hw + right.len());
-        let max = if hw > 0 { room.saturating_sub(1) } else { room };
+        let max = room.saturating_sub(usize::from(hw > 0) + usize::from(bidi::has_rtl(&left)));
         let (mut line, lw) = if self.app.shown_link_url().is_some() && term::width(&left) > max && max > 0 {
             let (cut, w) = term::fit(&left, max - 1);
             (cut + "…", w + 1)

@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::DerefMut;
 use std::path::Path;
 
+use crate::render::bidi;
 use crate::render::doc::{self, Doc};
 use crate::render::images::Images;
 use crate::render::layout::{self, Opts, place_bar};
@@ -203,6 +204,10 @@ impl Engine {
     }
 
     fn relayout(&self, st: &mut State) {
+        self.relayout_at(st, 1.0);
+    }
+
+    fn relayout_at(&self, st: &mut State, ratio: f32) {
         let Some(doc) = st.doc.take() else { return };
         let o = Opts {
             width: (self.width.get() * self.scale.get()) as f32,
@@ -214,6 +219,7 @@ impl Engine {
             line_shift: st.line_shift,
         };
         let before = st.page.diagrams.len();
+        let scrolled: Vec<f32> = st.ov.hoff.iter().zip(&st.page.hscroll).map(|(o, h)| (o - h.start) * ratio).collect();
         let State { fonts, th, images, .. } = st;
         fonts.set_scale(o.scale);
         st.page = layout::layout(fonts, th, &o, &doc, images);
@@ -223,14 +229,8 @@ impl Engine {
         st.images.fetch(wanted);
         st.runs = build_runs(&st.page);
         // Offsets are kept by index, so a layout that adds or drops a wide block starts them all over.
-        let n = st.page.hscroll.len();
-        if n != st.ov.hoff.len() {
-            st.ov.hoff.clear();
-        }
-        st.ov.hoff.resize(n, 0.0);
-        for (i, h) in st.page.hscroll.iter().enumerate() {
-            st.ov.hoff[i] = st.ov.hoff[i].min(h.max);
-        }
+        let kept = scrolled.len() == st.page.hscroll.len();
+        st.ov.hoff = st.page.hscroll.iter().enumerate().map(|(i, h)| if kept { (h.start + scrolled[i]).clamp(0.0, h.max) } else { h.start }).collect();
         st.sel = None;
         // Button and scroll-bar indices point into the old page.
         st.ov.hover_btn = None;
@@ -288,10 +288,7 @@ impl Engine {
         self.max_width.set(max_width);
         let mut st = self.st.borrow_mut();
         // Sideways offsets are in layout pixels, so they scale with the page to stay on the same text.
-        for o in &mut st.ov.hoff {
-            *o *= ratio;
-        }
-        self.relayout(&mut st);
+        self.relayout_at(&mut st, ratio);
     }
 
     pub fn resize(&self, width: f64, max_width: f64) {
@@ -621,9 +618,9 @@ impl Engine {
         st.sel = match sel {
             Select::Range(ax, ay, fx, fy) => {
                 let (p, q) = (hit_char(st, self.px(ax), self.px(ay)), hit_char(st, self.px(fx), self.px(fy)));
-                p.zip(q).map(|(p, q)| (p.min(q), p.max(q)))
+                p.zip(q).map(|(p, q)| dragged(&p, &q))
             }
-            Select::Word(x, y) => hit_char(st, self.px(x), self.px(y)).map(|i| word_at(&st.page.text, i)),
+            Select::Word(x, y) => hit_char(st, self.px(x), self.px(y)).map(|h| word_at(&st.page.text, h.at)),
             Select::Clear => None,
         };
         self.overlay(st);
@@ -726,7 +723,8 @@ impl Engine {
     /// The wide blocks' sideways offsets in CSS pixels, in page order, for `code_restore`, which may run at another scale.
     pub fn code_positions(&self) -> Vec<f32> {
         let s = self.scale.get() as f32;
-        self.st.borrow().ov.hoff.iter().map(|o| o / s).collect()
+        let st = self.st.borrow();
+        st.ov.hoff.iter().zip(&st.page.hscroll).map(|(o, h)| (o - h.start) / s).collect()
     }
 
     pub fn code_restore(&self, saved: &[f32]) {
@@ -734,7 +732,7 @@ impl Engine {
         let st = &mut *st;
         for (i, &v) in saved.iter().enumerate() {
             if let (Some(o), Some(h)) = (st.ov.hoff.get_mut(i), st.page.hscroll.get(i)) {
-                *o = (v * self.scale.get() as f32).min(h.max);
+                *o = (h.start + v * self.scale.get() as f32).clamp(0.0, h.max);
             }
         }
         self.overlay(st);
@@ -888,8 +886,23 @@ fn build_runs(page: &Page) -> Vec<(usize, usize, u32)> {
     v
 }
 
+const NEAR: usize = 200;
+
+fn same_line(a: (f32, f32), b: (f32, f32)) -> bool {
+    ((a.0 + a.1 / 2.0) - (b.0 + b.1 / 2.0)).abs() < a.1.min(b.1) / 2.0
+}
+
 fn match_rects(st: &mut State, a: usize, b: usize) -> Vec<(f32, f32, f32, f32, u16)> {
-    let mut out: Vec<(f32, f32, f32, f32, u16)> = vec![];
+    type Span = (f32, f32, f32, f32);
+    struct Line {
+        spans: Vec<Span>,
+        y: f32,
+        h: f32,
+        clip: u16,
+        runs: (usize, usize),
+        rtl: bool,
+    }
+    let mut lines: Vec<Line> = vec![];
     let start = st.runs.partition_point(|r| r.0 + r.1 <= a);
     for ri in start..st.runs.len() {
         let (tx, len, it) = st.runs[ri];
@@ -904,26 +917,85 @@ fn match_rects(st: &mut State, a: usize, b: usize) -> Vec<(f32, f32, f32, f32, u
         }
         let x0 = st.fonts.char_x(*f, s, ls);
         let x1 = st.fonts.char_x(*f, s, le);
-        let (x, w) = (item.x + x0.min(x1), (x1 - x0).abs());
-        // Words are separate items: join a word to the one before it on the same line, so the space between
-        // them highlights too. Inline code sits a little lower and shorter, so the line test compares centers
-        // and the join takes both boxes. A gap wider than a line is tall (between table cells) stays a gap.
-        if let Some(p) = out.last_mut()
-            && p.4 == item.clip
-            && ((p.1 + p.3 / 2.0) - (item.y + item.h / 2.0)).abs() < p.3.min(item.h) / 2.0
-            && x >= p.0 + p.2
-            && x - (p.0 + p.2) < p.3.max(item.h)
+        let rtl = !f.lead.is_empty() || bidi::has_rtl(s);
+        let span = (item.x + x0.min(x1), item.x + x0.max(x1), item.y, item.y + item.h);
+        // Inline code sits a little lower and shorter, so the line test compares centers.
+        if let Some(l) = lines.last_mut()
+            && l.clip == item.clip
+            && same_line((l.y, l.h), (item.y, item.h))
         {
-            let (top, bottom) = (p.1.min(item.y), (p.1 + p.3).max(item.y + item.h));
-            *p = (p.0, top, x + w - p.0, bottom - top, p.4);
+            let (top, bottom) = (l.y.min(item.y), (l.y + l.h).max(item.y + item.h));
+            (l.y, l.h, l.runs.1) = (top, bottom - top, ri);
+            l.rtl |= rtl || l.spans.last().is_some_and(|p| span.0 < p.0);
+            l.spans.push(span);
             continue;
         }
-        out.push((x, item.y, w, item.h, item.clip));
+        lines.push(Line { spans: vec![span], y: item.y, h: item.h, clip: item.clip, runs: (ri, ri), rtl });
+    }
+    let mut out = vec![];
+    for mut l in lines {
+        let mut others = vec![];
+        if l.rtl && l.spans.len() > 1 {
+            l.spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let item = |ri: usize| &st.page.items[st.runs[ri].2 as usize];
+            let on = |ri: &usize| item(*ri).clip == l.clip && same_line((l.y, l.h), (item(*ri).y, item(*ri).h));
+            let before = (0..l.runs.0).rev().take(NEAR).take_while(on);
+            let after = (l.runs.1 + 1..st.runs.len()).take(NEAR).take_while(on);
+            others = before.chain(l.runs.0..=l.runs.1).chain(after).map(|ri| (item(ri).x, item(ri).x + item(ri).w)).collect();
+            others.sort_by(|a, b| a.0.total_cmp(&b.0));
+        }
+        // Words are separate items: join a word to the one left of it, so the space between them highlights too.
+        // A gap wider than a line is tall (between table cells) stays a gap.
+        let rect = |(x0, x1, top, bottom): Span| (x0, top, x1 - x0, bottom - top, l.clip);
+        let mut joined: Option<Span> = None;
+        for span in l.spans {
+            if let Some(so_far) = joined {
+                let (left, right, top, bottom) = so_far;
+                let slack = l.h / 20.0;
+                let next = others.partition_point(|o| o.1 <= right + slack);
+                let blocked = others.get(next).is_some_and(|o| o.0 < span.0 - slack);
+                if span.0 - right < (bottom - top).max(span.3 - span.2) && !blocked {
+                    joined = Some((left, right.max(span.1), top.min(span.2), bottom.max(span.3)));
+                    continue;
+                }
+                out.push(rect(so_far));
+            }
+            joined = Some(span);
+        }
+        out.extend(joined.map(rect));
     }
     out
 }
 
-fn hit_char(st: &mut State, px: f32, py: f32) -> Option<usize> {
+struct Hit {
+    at: usize,
+    phrases: Vec<(usize, Option<usize>)>,
+}
+
+fn dragged(p: &Hit, q: &Hit) -> (usize, usize) {
+    let shared = p.phrases.iter().zip(&q.phrases).take_while(|(a, b)| a.0 == b.0).count();
+    let end = |h: &Hit| h.phrases[shared..].iter().find_map(|p| p.1).unwrap_or(h.at);
+    let (p, q) = (end(p), end(q));
+    (p.min(q), p.max(q))
+}
+
+fn phrase_edge(st: &State, ri: usize, depth: usize, x: f32) -> Option<usize> {
+    let item = |ri: usize| &st.page.items[st.runs[ri].2 as usize];
+    let phrase = item(ri).phrases[depth];
+    let on = |i: &usize| item(*i).phrases.get(depth) == Some(&phrase);
+    let first = (0..ri).rev().take_while(on).last().unwrap_or(ri);
+    let last = (ri + 1..st.runs.len()).take_while(on).last().unwrap_or(ri);
+    let left = (first..=last).map(|i| item(i).x).fold(f32::INFINITY, f32::min);
+    let right = (first..=last).map(|i| item(i).x + item(i).w).fold(f32::NEG_INFINITY, f32::max);
+    let on_left = (x - left).abs() < 0.5;
+    if !on_left && (x - right).abs() >= 0.5 {
+        return None;
+    }
+    let (tx, len, _) = st.runs[last];
+    Some(if on_left == phrase.in_rtl { tx + len } else { st.runs[first].0 })
+}
+
+fn hit_char(st: &mut State, px: f32, py: f32) -> Option<Hit> {
     let mut best: Option<(f32, usize)> = None;
     for (ri, &(_, _, it)) in st.runs.iter().enumerate() {
         let item = &st.page.items[it as usize];
@@ -946,7 +1018,8 @@ fn hit_char(st: &mut State, px: f32, py: f32) -> Option<usize> {
     let d = dx(st, st.page.items[it as usize].clip);
     let item = &st.page.items[it as usize];
     let Kind::Text { s, f, .. } = &item.k else { return None };
-    let (s, f, rel) = (s.clone(), *f, px - item.x - d);
+    let (s, f, left, rel) = (s.clone(), *f, item.x, px - item.x - d);
+    let ids: Vec<usize> = item.phrases.iter().map(|p| p.id).collect();
     let mut idx = 0;
     let mut nearest = f32::INFINITY;
     for i in 0..=len {
@@ -955,7 +1028,9 @@ fn hit_char(st: &mut State, px: f32, py: f32) -> Option<usize> {
             (nearest, idx) = (d, i);
         }
     }
-    Some(tx + idx)
+    let x = left + st.fonts.char_x(f, &s, idx);
+    let phrases = ids.into_iter().enumerate().map(|(depth, id)| (id, phrase_edge(st, ri, depth, x))).collect();
+    Some(Hit { at: tx + idx, phrases })
 }
 
 fn word_at(t: &[char], i: usize) -> (usize, usize) {

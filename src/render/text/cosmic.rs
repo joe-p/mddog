@@ -292,10 +292,16 @@ impl Fonts {
     }
 
     pub fn measure(&mut self, k: FontKey, s: &str) -> f32 {
+        let (k, s) = shaped(k, s);
+        let s = &*s;
         self.line(k, s).w
     }
 
     pub fn char_x(&mut self, k: FontKey, s: &str, idx: usize) -> f32 {
+        let idx = if idx > 0 { idx + k.lead.chars().count() } else { 0 };
+        let (k, s) = shaped(k, s);
+        let s = &*s;
+        let idx = past_hidden(s, idx);
         let b = s.char_indices().nth(idx).map_or(s.len(), |(b, _)| b);
         let line = self.line(k, s);
         let (start, end) = if line.rtl { (line.w, 0.0) } else { (0.0, line.w) };
@@ -313,6 +319,8 @@ impl Fonts {
     }
 
     pub fn draw(&mut self, c: &mut Canvas, k: FontKey, s: &str, x: f32, y: f32) {
+        let (k, s) = shaped(k, s);
+        let s = &*s;
         self.line(k, s);
         let Fonts { fs, cache, lines, .. } = self;
         let Some(line) = lines.get(&(k, s.to_string())) else { return };

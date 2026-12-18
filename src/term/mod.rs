@@ -212,6 +212,11 @@ impl Probe {
         self.version.starts_with("libghostty") || herdr_by_env()
     }
 
+    pub fn kitty(&self) -> Option<(u32, u32)> {
+        let mut parts = self.version.strip_prefix("kitty(")?.split(['.', ')']).map(|n| n.parse().unwrap_or(0));
+        Some((parts.next().unwrap_or(0), parts.next().unwrap_or(0)))
+    }
+
     pub fn iterm2(&self) -> bool {
         self.version.starts_with("iTerm2")
     }
@@ -540,7 +545,14 @@ pub fn readable(fd: i32, timeout: Duration) -> bool {
 }
 
 pub fn width(s: &str) -> usize {
-    UnicodeWidthStr::width(s)
+    let alef = |c: char| matches!(c, '\u{622}' | '\u{623}' | '\u{625}' | '\u{627}');
+    let mut from = 0;
+    let mut w = 0;
+    for (i, _) in s.match_indices(alef) {
+        w += UnicodeWidthStr::width(&s[from..i]);
+        from = i;
+    }
+    w + UnicodeWidthStr::width(&s[from..])
 }
 
 pub fn fit(s: &str, max: usize) -> (String, usize) {
@@ -1008,8 +1020,20 @@ mod tests {
     }
 
     #[test]
+    fn kitty_gives_its_version() {
+        let kitty = |v: &str| Probe { version: v.into(), ..Probe::default() }.kitty();
+        assert_eq!(["kitty(0.48.2)", "kitty(1.0)", "kitty(x)", "ghostty 1.3", ""].map(kitty), [Some((0, 48)), Some((1, 0)), Some((0, 0)), None, None]);
+    }
+
+    #[test]
     fn printable_replaces_control_characters() {
         assert_eq!(printable("a\x1b]52;c;eA==\x07b\u{9b}2J\u{7f}é"), "a\u{fffd}]52;c;eA==\u{fffd}b\u{fffd}2J\u{fffd}é");
+    }
+
+    #[test]
+    fn lam_and_alef_take_a_cell_each() {
+        assert_eq!(["سلام", "الأول", "والآخر", "لا لا", "لَا", "👨\u{200d}💻", "ab"].map(width), [4, 5, 6, 5, 2, 2, 2]);
+        assert_eq!(fit("سلام دنیا", 5), ("سلام ".into(), 5));
     }
 
     #[test]

@@ -988,3 +988,497 @@ fn a_line_shift_numbers_the_gutter_from_the_line_after_it() {
     e.set_gutter(true);
     assert_eq!(e.layout().numbers.iter().map(|n| n.0).collect::<Vec<_>>(), [1, 2]);
 }
+
+fn first_match(e: &Engine, q: &str) -> [f64; 4] {
+    e.search(q, None).first().and_then(|rects| rects.first()).copied().unwrap_or_else(|| panic!("{q} isn't on the page"))
+}
+
+fn left_to_right(e: &Engine, words: &[&str]) {
+    let xs: Vec<f64> = words.iter().map(|w| first_match(e, w)[0]).collect();
+    assert!(xs.windows(2).all(|p| p[0] < p[1]), "{words:?} sit at {xs:?}");
+}
+
+#[test]
+fn a_right_to_left_paragraph_reads_from_the_right_edge() {
+    let e = engine("سلام این یک متن فارسی است\n");
+    left_to_right(&e, &["است", "فارسی", "متن", "یک", "این", "سلام"]);
+    let [x, _, w, _] = first_match(&e, "سلام");
+    assert!((x + w - (640.0 - 24.0)).abs() < 1.0, "the first word ends at {}", x + w);
+}
+
+#[test]
+fn a_right_to_left_phrase_keeps_its_order_in_english_text() {
+    let e = engine("hello English سلام این متن after\n");
+    left_to_right(&e, &["hello", "English", "متن", "این", "سلام", "after"]);
+    assert!((first_match(&e, "hello")[0] - 24.0).abs() < 1.0);
+}
+
+#[test]
+fn an_english_phrase_keeps_its_order_in_right_to_left_text() {
+    let e = engine("سلام hello world این\n");
+    left_to_right(&e, &["این", "hello", "world", "سلام"]);
+}
+
+#[test]
+fn each_wrapped_right_to_left_line_reads_from_the_right_edge() {
+    let e = engine(&format!("اول {}آخر\n", "متن ".repeat(120)));
+    let ([fx, fy, fw, _], [lx, ly, lw, _]) = (first_match(&e, "اول"), first_match(&e, "آخر"));
+    assert!((fx + fw - 616.0).abs() < 1.0);
+    assert!(ly > fy && lx + lw < 616.0, "the last word sits at {lx}, {ly}");
+}
+
+#[test]
+fn punctuation_follows_the_paragraph_direction() {
+    left_to_right(&engine("سلام دنیا!\n"), &["!", "دنیا", "سلام"]);
+    left_to_right(&engine("say سلام!\n"), &["say", "سلام", "!"]);
+    left_to_right(&engine("سلام (**دنیا**) این\n"), &["این", ")", "دنیا", "(", "سلام"]);
+}
+
+#[test]
+fn inline_code_keeps_its_own_order_in_right_to_left_text() {
+    left_to_right(&engine("تابع `run(a, b)` این\n"), &["این", "run", "a,", "b)", "تابع"]);
+}
+
+#[test]
+fn right_to_left_text_copies_in_reading_order() {
+    let src = "سلام hello world این (**متن**) `a b` است";
+    let e = engine(&format!("{src}\n"));
+    let b = e.layout().blocks[0];
+    assert_eq!(e.layout().texts[0].trim_end(), "سلام hello world این (متن) a b است");
+    let y = b.top + b.height / 2.0;
+    let (_, rects) = e.select(Select::Range(640.0, y, 0.0, y));
+    assert_eq!(e.selection_text().trim_end(), "سلام hello world این (متن) a b است");
+    assert!(!rects.is_empty());
+    let found = engine("سلام این متن\n").search("سلام این متن", None);
+    assert_eq!(found[0].len(), 1, "the spaces between words are not highlighted: {found:?}");
+}
+
+#[test]
+fn a_right_to_left_list_has_its_markers_on_the_right() {
+    let inked = |src: &str, x0: usize, x1: usize| {
+        let shot = engine(src).snapshot(0.0, 60.0, 2.0, |n| Some(vec![0; n])).unwrap().rgba;
+        shot.chunks(1280 * 4).any(|row| row[x0 * 8..x1 * 8].chunks(4).any(|p| p[..] != shot[..4]))
+    };
+    for marker in ["-", "1.", "- [x]"] {
+        assert!(inked(&format!("{marker} سلام\n"), 586, 616), "{marker} has no marker on the right");
+        assert!(!inked(&format!("{marker} سلام\n"), 24, 54), "{marker} has a marker on the left");
+        assert!(inked(&format!("{marker} hello\n"), 24, 54), "{marker} lost its marker on the left");
+    }
+    let e = engine("- سلام\n- hello\n");
+    let ends = ["سلام", "hello"].map(|w| first_match(&e, w)).map(|[x, _, w, _]| x + w);
+    assert!((ends[0] - ends[1]).abs() < 1.0, "the items end at {ends:?}");
+}
+
+#[test]
+fn an_explicit_alignment_wins_over_the_text_direction() {
+    let e = engine("<p align=\"left\">سلام دنیا</p>\n");
+    left_to_right(&e, &["دنیا", "سلام"]);
+    assert!((first_match(&e, "دنیا")[0] - 24.0).abs() < 1.0);
+}
+
+#[test]
+fn punctuation_after_a_style_turns_around_one_character_at_a_time() {
+    left_to_right(&engine("متن (**دنیا**)، بعد\n"), &["بعد", "،", ")", "دنیا", "(", "متن"]);
+    left_to_right(&engine("متن **دنیا**!? بعد\n"), &["بعد", "?", "!", "دنیا", "متن"]);
+    left_to_right(&engine("سلام ✅❌ بعد\n"), &["بعد", "❌", "✅", "سلام"]);
+}
+
+#[test]
+fn a_long_word_of_both_directions_wraps() {
+    let e = engine(&format!("see https://fa.wikipedia.org/wiki/{}\n", "صفحه_اصلی_".repeat(20)));
+    let spans = e.search("صفحه", None);
+    assert_eq!(spans.len(), 20);
+    assert!(spans.iter().flatten().all(|r| r[0] >= 23.0 && r[0] + r[2] <= 617.0), "{spans:?}");
+}
+
+#[test]
+fn a_table_column_fits_a_word_of_both_directions() {
+    let text = "some words that wrap ".repeat(12);
+    let word = format!("ABCDEFGHIJKLM{}", "سلام".repeat(6));
+    let e = engine(&format!("| a | b |\n|---|---|\n| {word} | start {text} |\n"));
+    let end = e.search(&word, None)[0].iter().map(|r| r[0] + r[2]).fold(0.0, f64::max);
+    assert!(end < first_match(&e, "start")[0], "the word ends at {end}, over the next column");
+}
+
+#[test]
+fn a_direction_override_before_a_ruby_draws() {
+    for src in ["plain \u{202e} <ruby>ab<rt>x</rt></ruby>\n", "سلام \u{202e} <ruby>a<rt>kan</rt></ruby> end\n"] {
+        assert!(engine(src).layout().height > 0.0);
+    }
+}
+
+#[test]
+fn a_highlight_leaves_out_a_short_word_between_its_parts() {
+    let e = engine("hello سلام و after\n");
+    let [x, _, w, _] = first_match(&e, "و");
+    let mid = x + w / 2.0;
+    let found = e.search("hello سلام", None);
+    assert!(found[0].iter().all(|r| mid < r[0] || mid > r[0] + r[2]), "{:?} covers the word at {mid}", found[0]);
+    let b = e.layout().blocks[0];
+    let y = b.top + b.height / 2.0;
+    e.search_clear();
+    let (n, rects) = e.select(Select::Range(0.0, y, 640.0, y));
+    assert_eq!(rects.len() - n, 1, "a whole line is one span: {rects:?}");
+}
+
+#[test]
+fn a_click_on_right_to_left_punctuation_lands_on_its_near_side() {
+    let e = engine("متن **دنیا**!? بعد\n");
+    let [x, y, w, h] = first_match(&e, "!");
+    e.select(Select::Range(x + w * 0.9, y + h / 2.0, x + w * 0.1, y + h / 2.0));
+    assert_eq!(e.selection_text(), "!");
+}
+
+#[test]
+fn right_to_left_ruby_keeps_its_order_and_direction() {
+    let e = engine("<ruby>شب خیر دوست<rt>good night friend</rt></ruby>\n");
+    left_to_right(&e, &["دوست", "خیر", "شب"]);
+    let [x, _, w, _] = first_match(&e, "شب");
+    assert!(x + w > 500.0, "a paragraph of one ruby ends at {}", x + w);
+    let e = engine("سلام <ruby>漢字<rt>kan ji</rt></ruby> بعد\n");
+    left_to_right(&e, &["بعد", "漢", "字", "سلام"]);
+}
+
+#[test]
+fn a_search_across_tokens_of_a_huge_line_stays_quick() {
+    let body: Vec<String> = (0..4000).map(|i| format!("{{\"id\":{i},\"n\":\"سلام\"}}")).collect();
+    let e = engine(&format!("```json\n[{}]\n```\n", body.join(",")));
+    let t = std::time::Instant::now();
+    assert_eq!(e.search("\"id\":", None).len(), 4000);
+    assert!(t.elapsed() < std::time::Duration::from_secs(8), "{:?}", t.elapsed());
+}
+
+#[test]
+fn a_highlight_covers_numbers_on_a_right_to_left_line() {
+    for (src, q) in [("شماره ۰۹۱۲ ۳۴۵ ۶۷۸۹ است\n", "۰۹۱۲ ۳۴۵ ۶۷۸۹"), ("سلام 12 34 بعد\n", "12 34"), ("- سلام\n- `npm` install it\n", "npm install")] {
+        let e = engine(src);
+        let words: Vec<[f64; 4]> = q.split(' ').map(|w| first_match(&e, w)).collect();
+        let found = e.search(q, None);
+        for [x, _, w, _] in words {
+            let mid = x + w / 2.0;
+            assert!(found[0].iter().any(|r| r[0] < mid && mid < r[0] + r[2]), "{q}: {:?} misses the word at {mid}", found[0]);
+        }
+    }
+}
+
+#[test]
+fn a_list_of_right_to_left_ruby_starts_on_the_right() {
+    let [x, _, w, _] = first_match(&engine("- <ruby>سلام<rt>salam</rt></ruby>\n"), "سلام");
+    assert!(x + w > 500.0, "the item ends at {}", x + w);
+}
+
+#[test]
+fn a_drag_past_both_edges_takes_the_whole_mixed_line() {
+    for (line, from, to) in
+        [("hello سلام دنیا", 0.0, 640.0), ("hello سلام", 0.0, 640.0), ("سلام hello world", 640.0, 0.0), ("سلام 12", 640.0, 0.0), ("سلام دنیا", 640.0, 0.0), ("سلام hello دنیا", 640.0, 0.0)]
+    {
+        let e = engine(&format!("{line}\n"));
+        let b = e.layout().blocks[0];
+        let y = b.top + b.height / 2.0;
+        e.select(Select::Range(from, y, to, y));
+        assert_eq!(e.selection_text(), line);
+    }
+}
+
+#[test]
+fn a_list_takes_its_direction_from_nested_blocks() {
+    for src in ["- - سلام\n", "- <details open><summary>سلام</summary>\n\n  متن\n\n  </details>\n", "- `سلام`\n", "- | سلام |\n  |---|\n  | متن |\n"] {
+        let shot = engine(src).snapshot(0.0, 60.0, 2.0, |n| Some(vec![0; n])).unwrap().rgba;
+        assert!(shot.chunks(1280 * 4).any(|row| row[586 * 8..616 * 8].chunks(4).any(|p| p[..] != shot[..4])), "{src:?} has no marker on the right");
+    }
+}
+
+#[test]
+fn a_drag_past_the_edge_follows_the_direction_of_a_single_run() {
+    for (src, want) in [("```\necho سلام done\n```\n", "echo سلام done"), ("\u{661}\u{662}\u{663}\u{664}\n", "\u{661}\u{662}\u{663}\u{664}")] {
+        let e = engine(src);
+        let b = e.layout().blocks[0];
+        let y = b.top + b.height / 2.0;
+        e.select(Select::Range(0.0, y, 640.0, y));
+        assert_eq!(e.selection_text().trim_end(), want);
+        let [x, _, w, _] = first_match(&e, want);
+        e.select(Select::Range(x + w / 2.0, y, 640.0, y));
+        let half = e.selection_text();
+        assert!(!half.is_empty() && want.ends_with(half.trim_end()), "the right half of {want} selects {half}");
+    }
+}
+
+#[test]
+fn alt_text_does_not_set_the_direction() {
+    let [x, _, w, _] = first_match(&engine("![logo](missing.png) سلام دنیا\n"), "logo");
+    assert!((x + w - 616.0).abs() < 1.0, "the paragraph starts at {}", x + w);
+    for src in ["![سلام](missing.png)\n", "![سلام](missing.png) hello\n"] {
+        assert!((first_match(&engine(src), "سلام")[0] - 24.0).abs() < 1.0, "{src:?} isn't at the left edge");
+    }
+    let e = engine("- ![سلام](missing.png)\n");
+    assert!(first_match(&e, "سلام")[0] < 100.0, "the item left its marker");
+}
+
+#[test]
+fn later_blocks_in_a_list_item_follow_their_own_direction() {
+    let end = |e: &Engine, w: &str| {
+        let [x, _, w, _] = first_match(e, w);
+        x + w
+    };
+    let e = engine("- English one\n\n  سلام دنیا (test).\n\n  > متن\n");
+    left_to_right(&e, &["test", "دنیا", "سلام"]);
+    assert!((end(&e, "سلام") - 616.0).abs() < 1.0 && end(&e, "متن") > 590.0);
+    let e = engine("1. مورد\n\n   English paragraph. Done!\n\n   12\n\n2. hello\n");
+    assert!((first_match(&e, "English")[0] - 24.0).abs() < 1.0);
+    left_to_right(&e, &["English", "Done", "!"]);
+    let heading = engine("- سلام\n- # English\n");
+    assert!((end(&heading, "English") - end(&heading, "سلام")).abs() < 1.0, "a heading left its marker");
+    let first = end(&e, "مورد");
+    assert!((end(&e, "hello") - first).abs() < 1.0, "an item's first line left its marker");
+    assert!((end(&e, "12") - first).abs() < 1.0, "text with no direction left the list's");
+}
+
+#[test]
+fn an_empty_aligned_block_takes_no_space() {
+    let top = |middle: &str| first_match(&engine(&format!("one\n\n{middle}\n\ntwo\n")), "two")[1];
+    for align in ["left", "center"] {
+        assert_eq!(top(&format!("<div align=\"{align}\"></div>")), top("<div></div>"), "{align}");
+    }
+}
+
+#[test]
+fn a_drag_over_a_phrase_of_the_other_direction_takes_all_of_it() {
+    let edges = |e: &Engine, w: &str| {
+        let [x, _, w, _] = first_match(e, w);
+        (x + 0.5, x + w - 0.5)
+    };
+    let picks = |e: &Engine, from: f64, to: f64, want: &str| {
+        let b = e.layout().blocks[0];
+        let y = b.top + b.height / 2.0;
+        for (p, q) in [(from, to), (to, from)] {
+            e.select(Select::Range(p, y, q, y));
+            assert_eq!(e.selection_text(), want, "dragged from {p} to {q}");
+        }
+    };
+    let e = engine("یک عبارت انگلیسی like this one وسط آن\n");
+    let (like, one, english, middle) = (edges(&e, "like"), edges(&e, "one"), edges(&e, "انگلیسی"), edges(&e, "وسط"));
+    picks(&e, like.0, english.1, "انگلیسی like this one");
+    picks(&e, like.0 - 2.0, english.1, "انگلیسی like this one");
+    picks(&e, one.1, middle.0, "like this one وسط");
+    picks(&e, one.1, english.1, "انگلیسی ");
+    picks(&e, like.0, like.1, "like");
+    picks(&e, like.0, one.1, "like this one");
+    let e = engine("hello سلام دنیا after\n");
+    picks(&e, edges(&e, "دنیا").0, edges(&e, "after").1, "سلام دنیا after");
+    picks(&e, edges(&e, "hello").0, edges(&e, "سلام").1, "hello سلام دنیا");
+}
+
+#[test]
+fn a_drag_past_an_english_item_in_a_right_to_left_list_takes_it() {
+    let e = engine("- سلام\n- hello world\n");
+    let ([_, y0, _, h], [_, y1, _, _]) = (first_match(&e, "سلام"), first_match(&e, "hello"));
+    e.select(Select::Range(640.0, y0 + h / 2.0, 0.0, y1 + h / 2.0));
+    assert_eq!(e.selection_text(), "سلام\nhello world");
+}
+
+fn right_edge(e: &Engine, w: &str) -> f64 {
+    let [x, _, w, _] = first_match(e, w);
+    x + w
+}
+
+#[test]
+fn a_dir_attribute_sets_the_direction() {
+    for src in ["<p dir=\"rtl\">hello سلام</p>\n", "<h2 dir=\"rtl\">hello سلام</h2>\n", "<div dir=\"rtl\">hello سلام</div>\n"] {
+        let e = engine(src);
+        left_to_right(&e, &["سلام", "hello"]);
+        assert!((right_edge(&e, "hello") - 616.0).abs() < 1.0, "{src}");
+    }
+    let e = engine("<p dir=\"ltr\">سلام hello</p>\n");
+    left_to_right(&e, &["سلام", "hello"]);
+    assert!((first_match(&e, "سلام")[0] - 24.0).abs() < 1.0);
+    let e = engine("<p align=\"center\" dir=\"rtl\">hello سلام</p>\n");
+    left_to_right(&e, &["سلام", "hello"]);
+    assert!(right_edge(&e, "hello") < 400.0, "the alignment is lost");
+}
+
+#[test]
+fn markdown_in_a_right_to_left_block_follows_its_own_text() {
+    let e = engine("<div dir=\"rtl\">\n\nEnglish text\n\nسلام دنیا\n\n- item\n\n123\n\n</div>\n\nafter\n");
+    assert!((first_match(&e, "English")[0] - 24.0).abs() < 1.0);
+    assert!((right_edge(&e, "سلام") - 616.0).abs() < 1.0);
+    assert!(first_match(&e, "item")[0] < 100.0);
+    assert!((right_edge(&e, "123") - 616.0).abs() < 1.0);
+    assert!((first_match(&e, "after")[0] - 24.0).abs() < 1.0, "the direction outlives its block");
+    assert_eq!(e.layout().blocks.len(), 5, "each block inside keeps its own place");
+}
+
+#[test]
+fn a_table_in_a_right_to_left_block_starts_on_the_right() {
+    let table = "| one | two |\n|---|:--|\n| سلام | hello دنیا |\n";
+    let e = engine(&format!("<div dir=\"rtl\">\n\n{table}\n</div>\n"));
+    left_to_right(&e, &["two", "one"]);
+    left_to_right(&e, &["دنیا", "hello", "سلام"]);
+    assert!((right_edge(&e, "سلام") - (616.0 - 14.0)).abs() < 2.0, "{}", right_edge(&e, "سلام"));
+    left_to_right(&engine(table), &["one", "two"]);
+    let wide = format!("<div dir=\"rtl\">\n\n| {} |\n|{}\n| {} |\n\n</div>\n", ["سلام_سلام_سلام"; 9].join(" | "), "---|".repeat(9), ["x"; 9].join(" | "));
+    let e = engine(&wide.replacen("سلام_سلام_سلام", "اولین", 1));
+    let shown = |e: &Engine| (right_edge(e, "اولین") - 602.0).abs() < 2.0;
+    let at_right = |e: &Engine| {
+        let shot = e.snapshot(0.0, 100.0, 2.0, |n| Some(vec![0; n])).unwrap();
+        (shot.width, e.code_scroll_view(0.0, 400.0, 1.0).is_empty())
+    };
+    assert!(at_right(&e).1 && shown(&e), "a wide table starts at its right end");
+    e.resize(500.0, f64::INFINITY);
+    assert!(at_right(&e).1, "a narrower page moved it");
+    e.rescale(1.0, 640.0, f64::INFINITY);
+    assert!(at_right(&e).1, "a zoom moved it");
+    e.code_scroll_view(0.0, 400.0, -80.0);
+    let saved = e.code_positions();
+    assert_eq!(saved, [-80.0]);
+    e.resize(560.0, f64::INFINITY);
+    assert_eq!(e.code_positions(), saved);
+}
+
+#[test]
+fn a_summary_in_a_right_to_left_block_starts_on_the_right() {
+    let e = engine("<div dir=\"rtl\">\n<details open><summary>عنوان</summary>\n\nمتن\n\n</details>\n</div>\n");
+    assert!((right_edge(&e, "عنوان") - 596.0).abs() < 1.0, "{}", right_edge(&e, "عنوان"));
+}
+
+#[test]
+fn override_characters_reverse_letters() {
+    let order = |src: &str, cs: &[&str]| left_to_right(&engine(src), cs);
+    order("one \u{202e}abc\u{202c} two\n", &["one", "c", "b", "a", "two"]);
+    order("one \u{202e}12.\u{202c} two\n", &["one", ".", "2", "1", "two"]);
+    order("سلام \u{202d}پدر\u{202c} hello\n", &["پ", "د", "ر", "hello", "سلام"]);
+}
+
+#[test]
+fn code_tokens_keep_their_order_around_right_to_left_text() {
+    left_to_right(&engine("```sh\necho \"سلام\" # نظر\n```\n"), &["echo", "\"", "سلام", "#", "نظر"]);
+    left_to_right(&engine("```\n# نظر فارسی (test)\n```\n"), &["#", "فارسی", "نظر", "(", "test", ")"]);
+}
+
+#[test]
+fn mixed_code_has_its_padding_at_the_box_edges() {
+    for code in ["hello سلام دنیا", "سلام hello world", "سلام دنیا", "a سلام", "سلام/foo"] {
+        for text in [format!("x `{code}` y\n"), format!("متن `{code}` بعد\n")] {
+            let e = engine(&text);
+            let found = e.search(code, None);
+            assert_eq!(found[0].len(), 1, "{text} {found:?}");
+            let [x, y, w, h] = found[0][0];
+            let shot = e.snapshot(y, h, 2.0, |n| Some(vec![0; n])).unwrap();
+            let row = &shot.rgba[(shot.height / 2) * shot.width * 4..][..shot.width * 4];
+            let px = |x: f64| &row[(x * 2.0) as usize * 4..][..4];
+            for (inside, outside) in [(x - 2.0, x - 6.0), (x + w + 2.0, x + w + 6.0)] {
+                assert!(px(inside) != px(4.0) && px(outside) == px(4.0), "{text}: the box doesn't pad its text at {x}..{}", x + w);
+            }
+            let widths: f64 = code.split(' ').map(|c| first_match(&engine(&format!("`{c}`\n")), c)[2]).sum();
+            let space = 8.2 * code.matches(' ').count() as f64;
+            assert!((w - widths - space).abs() < 2.0, "{text}: a gap inside the box, {w} against {}", widths + space);
+        }
+    }
+}
+
+#[test]
+fn a_huge_word_lays_out_quickly() {
+    for word in ["سلامabc".repeat(6000), "x".repeat(40_000)] {
+        let t = std::time::Instant::now();
+        assert!(engine(&word).layout().height > 1000.0);
+        assert!(t.elapsed() < std::time::Duration::from_secs(8), "{:?}", t.elapsed());
+    }
+}
+
+#[test]
+fn a_drag_over_a_number_inside_a_nested_phrase_takes_it() {
+    let e = engine("start عدد 45 اینجا finish\n");
+    let b = e.layout().blocks[0];
+    let y = b.top + b.height / 2.0;
+    let edge = |w: &str, right: bool| if right { right_edge(&e, w) - 0.5 } else { first_match(&e, w)[0] + 0.5 };
+    for (from, to, want) in [
+        (edge("عدد", true), edge("45", false), "عدد 45"),
+        (edge("45", true), edge("اینجا", false), "45 اینجا"),
+        (edge("45", false), edge("45", true), "45"),
+        (edge("اینجا", false), edge("عدد", true), "عدد 45 اینجا"),
+        (edge("start", false), edge("عدد", true), "start عدد 45 اینجا"),
+    ] {
+        for (p, q) in [(from, to), (to, from)] {
+            e.select(Select::Range(p, y, q, y));
+            assert_eq!(e.selection_text().trim(), want, "dragged from {p} to {q}");
+        }
+    }
+}
+
+#[test]
+fn embedding_characters_keep_the_word_order() {
+    for (src, want) in [
+        ("سلام hello \u{202a}world\u{202c} بعد\n", ["بعد", "hello", "world", "سلام"]),
+        ("hello سلام \u{202b}دنیا\u{202c} after\n", ["hello", "دنیا", "سلام", "after"]),
+        ("one \u{202a}two\u{202c} three four\n", ["one", "two", "three", "four"]),
+    ] {
+        let e = engine(src);
+        left_to_right(&e, &want);
+        for w in want.windows(2) {
+            let ([x, _, wide, _], next) = (first_match(&e, w[0]), first_match(&e, w[1])[0]);
+            assert!(wide > 5.0 && (2.0..8.0).contains(&(next - x - wide)), "{src:?}: {w:?} are {} apart, {wide} wide", next - x - wide);
+        }
+    }
+}
+
+#[test]
+fn the_nearest_direction_wins_inside_a_list() {
+    let table = "  | one | two |\n  |---|---|\n  | a | b |\n";
+    left_to_right(&engine(&format!("- item\n\n  <div dir=\"rtl\">\n\n{table}\n  </div>\n")), &["two", "one"]);
+    left_to_right(&engine(&format!("- سلام\n\n  <div dir=\"ltr\">\n\n{table}\n  </div>\n")), &["one", "two"]);
+    left_to_right(&engine(&format!("<div dir=\"rtl\">\n\n- item\n\n  <div dir=\"rtl\">\n\n{table}\n  </div>\n\n</div>\n")), &["two", "one"]);
+}
+
+#[test]
+fn details_take_a_dir_attribute() {
+    let e = engine("<details open dir=\"rtl\"><summary>more عنوان</summary>\n\nمتن\n\n</details>\n\nafter\n");
+    left_to_right(&e, &["عنوان", "more"]);
+    assert!((right_edge(&e, "more") - 596.0).abs() < 1.0);
+    assert!((first_match(&e, "after")[0] - 24.0).abs() < 1.0);
+}
+
+#[test]
+fn deeply_nested_directions_do_not_pile_up() {
+    let n = 5000;
+    assert!(engine(&format!("{}\n\nسلام\n\n{}\n", "<div dir=\"rtl\">".repeat(n), "</div>".repeat(n))).layout().height > 0.0);
+}
+
+#[test]
+fn numbers_in_right_to_left_code_keep_their_spaces() {
+    for line in ["a = \"سلام 12 دنیا\" end", "// שלום 12 מתוך 34 עולם"] {
+        let e = engine(&format!("```js\n{line}\n```\n"));
+        let mut words: Vec<[f64; 4]> = line.split([' ', '"']).filter(|w| w.chars().any(|c| c.is_alphanumeric() && !c.is_ascii_alphabetic())).map(|w| first_match(&e, w)).collect();
+        words.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let shot = e.snapshot(words[0][1], words[0][3], 2.0, |n| Some(vec![0; n])).unwrap();
+        let blank = |x: f64| {
+            let x = (x * 2.0) as usize;
+            (0..shot.height).all(|y| shot.rgba[(y * shot.width + x) * 4..][..4] == shot.rgba[(y * shot.width + 60) * 4..][..4])
+        };
+        for p in words.windows(2) {
+            let (end, next) = (p[0][0] + p[0][2], p[1][0]);
+            assert!((4.0..14.0).contains(&(next - end)), "{line}: {} between words", next - end);
+            let mid = f64::midpoint(end, next);
+            assert!(blank(mid), "{line}: ink in the space at {mid}");
+        }
+    }
+}
+
+#[test]
+fn an_explicit_left_to_right_dir_rules_summaries_and_cells() {
+    for src in [
+        "<details dir=\"ltr\"><summary>عنوان more</summary>x</details>\n",
+        "<div dir=\"ltr\">\n<details><summary>عنوان more</summary>x</details>\n</div>\n",
+        "<div dir=\"ltr\">\n\n| عنوان more |\n|---|\n| x |\n\n</div>\n",
+    ] {
+        left_to_right(&engine(src), &["عنوان", "more"]);
+    }
+}
+
+#[test]
+fn each_cell_highlights_at_its_own_height() {
+    let e = engine("| code | text |\n|---|---|\n| `alpha` | some words |\n");
+    let ([_, cy, _, ch], [_, ty, _, th]) = (first_match(&e, "alpha"), first_match(&e, "some words"));
+    assert!(ch < th);
+    let (n, rects) = e.select(Select::Range(30.0, cy + ch / 2.0, 620.0, cy + ch / 2.0));
+    let heights: Vec<(f64, f64)> = rects[n..].iter().map(|r| (r[1], r[3])).collect();
+    assert_eq!(heights, [(cy, ch), (ty, th)]);
+}

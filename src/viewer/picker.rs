@@ -280,9 +280,9 @@ fn styled(text: &str, hits: &[u32], max: usize, base: &str, hit: &str) -> (Strin
     let total = term::width(text);
     let room = if total > max { max.saturating_sub(1) } else { max };
     let mut on = false;
-    for (i, c) in text.chars().enumerate() {
-        let cw = term::width(c.encode_utf8(&mut [0; 4]));
-        if w + cw > room {
+    for (i, (at, c)) in text.char_indices().enumerate() {
+        let wide = term::width(&text[..at + c.len_utf8()]);
+        if wide > room {
             break;
         }
         let want = hits.binary_search(&(i as u32)).is_ok();
@@ -291,7 +291,7 @@ fn styled(text: &str, hits: &[u32], max: usize, base: &str, hit: &str) -> (Strin
             on = want;
         }
         out.push(c);
-        w += cw;
+        w = wide;
     }
     if total > max && max > 0 {
         out.push_str(base);
@@ -306,20 +306,10 @@ fn styled_tail(text: &str, hits: &[u32], max: usize, base: &str, hit: &str) -> (
     if term::width(text) <= max || max < 2 {
         return styled(text, hits, max, base, hit);
     }
-    let chars: Vec<char> = text.chars().collect();
-    let mut w = 0;
-    let mut k = chars.len();
-    while k > 0 {
-        let cw = term::width(chars[k - 1].encode_utf8(&mut [0; 4]));
-        if w + cw > max - 1 {
-            break;
-        }
-        w += cw;
-        k -= 1;
-    }
-    let rest: String = chars[k..].iter().collect();
+    let rest = ending(text, max - 1);
+    let k = text[..text.len() - rest.len()].chars().count();
     let shifted: Vec<u32> = hits.iter().filter_map(|&h| h.checked_sub(k as u32)).collect();
-    let (s, sw) = styled(&rest, &shifted, max - 1, base, hit);
+    let (s, sw) = styled(rest, &shifted, max - 1, base, hit);
     (format!("{base}…{s}"), sw + 1)
 }
 
@@ -366,20 +356,26 @@ fn tail(s: &str, max: usize) -> (String, usize) {
     if term::width(s) <= max {
         return (s.to_string(), term::width(s));
     }
-    let mut w = 1;
-    let mut kept: Vec<char> = Vec::new();
-    for c in s.chars().rev() {
-        let cw = term::width(c.encode_utf8(&mut [0; 4]));
-        if w + cw > max {
-            break;
-        }
-        kept.push(c);
-        w += cw;
-    }
     if max == 0 {
         return (String::new(), 0);
     }
-    (std::iter::once('…').chain(kept.into_iter().rev()).collect(), w)
+    let kept = ending(s, max - 1);
+    (format!("…{kept}"), term::width(kept) + 1)
+}
+
+fn ending(s: &str, max: usize) -> &str {
+    let inside = |c: char| matches!(c, '\u{200d}' | '\u{20e3}' | '\u{fe00}'..='\u{fe0f}' | '\u{1f3fb}'..='\u{1f3ff}') || crate::render::bidi::is_mark(c);
+    let mut kept = "";
+    for (i, c) in s.char_indices().rev() {
+        if inside(c) || s[..i].ends_with('\u{200d}') {
+            continue;
+        }
+        if term::width(&s[i..]) > max {
+            break;
+        }
+        kept = &s[i..];
+    }
+    kept
 }
 
 fn home_short(p: &Path) -> String {
@@ -612,6 +608,10 @@ impl Picker {
         }
     }
 
+    pub fn typed(&self, cols: u16) -> Option<String> {
+        Some(term::printable(&self.query)).filter(|q| term::width(q) <= usize::from(cols).saturating_sub(4))
+    }
+
     /// Draws the list over the whole screen, then puts the cursor at the end of the filter.
     pub fn draw(&mut self, out: &mut String, cols: u16, rows: u16, now: SystemTime, pal: &Palette) {
         let split = self.split(cols, rows);
@@ -709,6 +709,17 @@ impl Picker {
 mod tests {
     use super::*;
     use crate::config::{NarrowPosition, Size};
+
+    #[test]
+    fn a_title_counts_whole_emoji() {
+        for text in ["⚙\u{fe0f} set", "👍🏽 ok", "👨\u{200d}💻 dev", "سلام"] {
+            assert_eq!(styled(text, &[], 20, "", ""), (text.to_string(), term::width(text)));
+        }
+        assert_eq!(styled_tail("notes/👨\u{200d}💻.md", &[], 6, "", ""), ("…👨\u{200d}💻.md".to_string(), 6));
+        assert_eq!(styled_tail("notes/👨\u{200d}💻.md", &[], 5, "", ""), ("….md".to_string(), 4));
+        assert_eq!(tail("notes/👍🏽/سلام", 6), ("…/سلام".to_string(), 6));
+        assert_eq!(styled("👍🏽👍🏽👍🏽", &[], 5, "", ""), ("👍🏽👍🏽…".to_string(), 5));
+    }
 
     #[test]
     fn listed_by_default_is_md_or_markdown_in_any_case() {

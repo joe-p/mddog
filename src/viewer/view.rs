@@ -10,6 +10,7 @@ use super::cache::{Batch, Cache, Pixels, View};
 use super::chrome::{self, Chrome};
 use super::clipboard;
 use super::keys::Cmd;
+use super::kitty_order;
 use super::link::{self, Link};
 use super::loading::Loader;
 use super::picker::{self, Area, Pick, Picker};
@@ -2010,7 +2011,7 @@ impl Viewer {
             self.app.fit_help(chrome::help_max(self.size.cols, self.size.rows, &self.app.keys));
             chrome::help(&mut out, self.size.cols, self.size.rows, self.app.help_top, &self.theme.palette, &self.app.keys);
             self.needs_clear = true;
-            self.chrome().draw(&mut out);
+            self.chrome_into(&mut out);
             if self.probe.sync {
                 out.push_str(term::SYNC_END);
             }
@@ -2025,8 +2026,16 @@ impl Viewer {
             self.cache.free_all(&mut out);
             Self::unlink_all(&mut out, &mut self.linked);
             let t = Instant::now();
+            let from = out.len();
             p.draw(&mut out, self.size.cols, self.size.rows, std::time::SystemTime::now(), &self.shown.theme().palette);
+            let typed = p.typed(self.size.cols);
             self.place_preview(&mut out);
+            if let Some(version) = self.probe.kitty() {
+                kitty_order::reorder(&mut out, from, version, kitty_order::Panel::List);
+                if let Some(typed) = typed {
+                    out.push_str(&format!("\x1b[2;{}H", 4 + kitty_order::caret(&typed, kitty_order::Panel::List)));
+                }
+            }
             trace::log(format_args!("list drawn took={:.2}ms bytes={}", t.elapsed().as_secs_f64() * 1e3, out.len()));
             self.needs_clear = true;
             if self.probe.sync {
@@ -2064,7 +2073,7 @@ impl Viewer {
         let mut out = String::new();
         self.cache.place(&vis, &v, &mut out);
         self.draw_links(&mut out, true);
-        self.chrome().draw(&mut out);
+        self.chrome_into(&mut out);
         if self.probe.sync {
             out.push_str(term::SYNC_END);
         }
@@ -2169,6 +2178,18 @@ impl Viewer {
         }
     }
 
+    fn chrome_into(&self, out: &mut String) {
+        let from = out.len();
+        self.chrome().draw(out);
+        if let Some(version) = self.probe.kitty() {
+            let panel = kitty_order::Panel::Chrome { status: self.size.rows };
+            kitty_order::reorder(out, from, version, panel);
+            if let Some(typed) = self.app.prompt.as_deref().map(term::printable).filter(|t| term::width(t) + 3 <= usize::from(self.size.cols) / 2) {
+                out.push_str(&format!("\x1b[{};{}H", self.size.rows, 3 + kitty_order::caret(&typed, panel)));
+            }
+        }
+    }
+
     fn chrome(&self) -> Chrome<'_> {
         Chrome { app: &self.app, name: &self.name, cols: self.size.cols, rows: self.size.rows, img_col: self.img_col, palette: self.theme.palette }
     }
@@ -2178,7 +2199,7 @@ impl Viewer {
             return;
         }
         let mut out = String::new();
-        self.chrome().draw(&mut out);
+        self.chrome_into(&mut out);
         self.tty.write(out.as_bytes());
         self.tty.flush();
     }

@@ -1,4 +1,5 @@
 //! Block and inline layout into a display list. All sizes are device pixels.
+use crate::render::bidi;
 use crate::render::doc::*;
 use crate::render::highlight::{TokenKind, highlight};
 use crate::render::icons::{self, Icon};
@@ -31,7 +32,7 @@ struct TextStyle {
     color: Rgb,
     bits: u16,
     lh: f32,
-    align: Align,
+    align: Option<Align>,
     /// Letter spacing in em.
     track: f32,
 }
@@ -48,6 +49,7 @@ enum AtomKind {
         rt: Vec<Atom>,
         span: f32,
         lift: f32,
+        len: usize,
     },
     Gap,
     /// Obsidian's arrow after a link out of the page.
@@ -67,6 +69,7 @@ struct Atom {
     ox: f32,
     shift: f32,
     cjk: bool,
+    levels: Vec<u8>,
     /// Height above and below the baseline for images and math.
     up: f32,
     down: f32,
@@ -81,7 +84,14 @@ pub struct Layouter<'a> {
     s: f32,
     clip: u16,
     pend_space: bool,
-    align: Align,
+    align: Option<Align>,
+    rtl: Option<bool>,
+    starts_item: bool,
+    block_rtl: Option<bool>,
+    own_dir: bool,
+    line_rtl: Option<bool>,
+    flow_rtl: bool,
+    phrases: usize,
     list_depth: usize,
     cur_w: f32,
     /// The text color of the quote, footnote or done task around this point.
@@ -180,7 +190,14 @@ pub fn layout(fonts: &mut Fonts, th: &Theme, o: &Opts, doc: &Doc, images: &mut I
         s: o.scale,
         clip: 0,
         pend_space: false,
-        align: Align::Left,
+        align: None,
+        rtl: None,
+        starts_item: false,
+        block_rtl: None,
+        own_dir: false,
+        line_rtl: None,
+        flow_rtl: false,
+        phrases: 0,
         list_depth: 0,
         cur_w: 0.0,
         ink: None,
@@ -233,7 +250,7 @@ pub fn layout(fonts: &mut Fonts, th: &Theme, o: &Opts, doc: &Doc, images: &mut I
 
 impl<'a> Layouter<'a> {
     fn push(&mut self, x: f32, y: f32, w: f32, h: f32, k: Kind) -> usize {
-        self.page.items.push(Item { x, y, w, h, clip: self.clip, k });
+        self.page.items.push(Item { x, y, w, h, clip: self.clip, k, phrases: vec![] });
         self.page.items.len() - 1
     }
 
@@ -325,11 +342,23 @@ impl<'a> Layouter<'a> {
         }
     }
 
+    fn around(&self) -> Option<bool> {
+        self.rtl.or(self.block_rtl)
+    }
+
     fn base_tc(&self) -> TextStyle {
         TextStyle { size: self.fsize * self.s, color: self.ink.unwrap_or(self.th.text), bits: 0, lh: self.th.line_height, align: self.align, track: 0.0 }
     }
 
     fn block(&mut self, b: &Block, x: f32, w: f32, y: &mut f32, tight: bool) {
+        let starts_item = std::mem::take(&mut self.starts_item);
+        self.line_rtl = match b {
+            Block::Para(..) | Block::Text(..) | Block::Heading(..) if starts_item => self.rtl,
+            Block::Para(..) | Block::Heading(..) if self.own_dir => self.block_rtl,
+            Block::Text(..) if self.block_rtl.is_some() => self.block_rtl,
+            Block::Text(..) | Block::Details { .. } | Block::Table { .. } => self.around().filter(|&rtl| rtl || self.rtl.is_none()),
+            _ => None,
+        };
         self.block_inner(b, x, w, y, tight);
         self.after_head = ends_in_head(b);
     }
@@ -400,7 +429,7 @@ impl<'a> Layouter<'a> {
                 let scroll = mb.w > w + 0.5;
                 let old_clip = self.clip;
                 if scroll {
-                    self.page.hscroll.push(HScroll { x, y: *y, w, h: h + 2.0 * pad + 12.0 * s, max: mb.w - w, bar_y: *y + h + 2.0 * pad + 4.0 * s });
+                    self.page.hscroll.push(HScroll { x, y: *y, w, h: h + 2.0 * pad + 12.0 * s, max: mb.w - w, start: 0.0, bar_y: *y + h + 2.0 * pad + 4.0 * s });
                     self.clip = self.page.hscroll.len() as u16;
                 }
                 self.mark(*line);
@@ -412,8 +441,17 @@ impl<'a> Layouter<'a> {
             Block::Mermaid(src, line) => self.mermaid(src, *line, x, w, y),
             Block::Details { summary, open, body, id, line } => {
                 let is_open = *open != self.o.toggled.contains(id);
+                let rtl = self.line_rtl == Some(true);
+                let arrow = self.page.items.len();
                 let obs = self.th.look == Look::Obsidian;
-                let tc = TextStyle { size: 16.0 * s, color: self.th.text, bits: if self.th.summary_bold { BOLD } else { 0 }, lh: 1.5, align: Align::Left, track: 0.0 };
+                let tc = TextStyle {
+                    size: 16.0 * s,
+                    color: self.th.text,
+                    bits: if self.th.summary_bold { BOLD } else { 0 },
+                    lh: 1.5,
+                    align: Some(if rtl { Align::Right } else { Align::Left }),
+                    track: 0.0,
+                };
                 let y0 = *y;
                 let ind = (if obs { 17.0 } else { 20.0 }) * s;
                 let c = (0xff000000u32) | self.th.text;
@@ -429,11 +467,21 @@ impl<'a> Layouter<'a> {
                     let ty = if is_open { ty - 2.0 * s } else { ty - 4.0 * s };
                     self.push(tx, ty, 8.0 * s, 8.0 * s, Kind::Poly { pts, color: c, width: 1.0, fill: true });
                 }
+                if rtl {
+                    let it = &mut self.page.items[arrow];
+                    it.x = 2.0 * x + w - it.x - it.w;
+                    if let Kind::Poly { pts, .. } = &mut it.k {
+                        for p in pts {
+                            p.0 = it.w - p.0;
+                        }
+                    }
+                }
                 self.mark(*line);
-                self.inlines(summary, x + ind, w - ind, y, &tc);
+                let tx = if rtl { x } else { x + ind };
+                self.inlines(summary, tx, w - ind, y, &tc);
                 if summary.is_empty() {
                     let tc2 = tc.clone();
-                    self.inlines(&[Inline::Text("Details".into(), Marks::default())], x + ind, w - ind, y, &tc2);
+                    self.inlines(&[Inline::Text("Details".into(), Marks::default())], tx, w - ind, y, &tc2);
                 }
                 self.page.toggles.push((x, y0, w, *y - y0, *id));
                 if is_open && !body.is_empty() {
@@ -443,9 +491,15 @@ impl<'a> Layouter<'a> {
             }
             Block::Align(a, bs) => {
                 let old = self.align;
-                self.align = *a;
+                self.align = Some(*a);
                 self.run(bs, x, w, y, tight);
                 self.align = old;
+            }
+            Block::Dir { rtl, own, blocks } => {
+                let old = (self.block_rtl, self.own_dir, self.rtl.take());
+                (self.block_rtl, self.own_dir) = (Some(*rtl), *own);
+                self.run(blocks, x, w, y, tight);
+                (self.block_rtl, self.own_dir, self.rtl) = old;
             }
             Block::Footnotes(v) => {
                 let [above, rule, below] = self.th.footnote_rule;
@@ -512,7 +566,7 @@ impl<'a> Layouter<'a> {
         };
         let (tc, tx) = if self.th.look == Look::Obsidian {
             // Obsidian's title: the Lucide icon, 4 px, then 600-weight text on a 1.3 line, icon centered on it.
-            let tc = TextStyle { size: 16.0 * s, color: col, bits: SEMIBOLD, lh: 1.3, align: Align::Left, track: 0.0 };
+            let tc = TextStyle { size: 16.0 * s, color: col, bits: SEMIBOLD, lh: 1.3, align: Some(Align::Left), track: 0.0 };
             icon(self, *y + 0.65 * tc.size);
             (tc, x + ind + 2.0 * r + 4.0 * s)
         } else {
@@ -526,7 +580,7 @@ impl<'a> Layouter<'a> {
                 // A kind GitHub doesn't have: Obsidian's icon, in GitHub's place.
                 icon(self, cy);
             }
-            (TextStyle { size: 16.0 * s, color: col, bits: weight(500), lh: 1.0, align: Align::Left, track: 0.0 }, x + ind + 2.0 * r + 8.0 * s)
+            (TextStyle { size: 16.0 * s, color: col, bits: weight(500), lh: 1.0, align: Some(Align::Left), track: 0.0 }, x + ind + 2.0 * r + 8.0 * s)
         };
         let (ty0, tw) = (*y, w - right - (tx - x));
         // A folding callout keeps room for its arrow after the title.
@@ -565,6 +619,13 @@ impl<'a> Layouter<'a> {
             Some(em) if self.in_footnotes => em * self.fsize,
             _ => 16.0 * th.list_indent,
         } * s;
+        let outer = self.rtl;
+        let mut text = String::new();
+        for it in items {
+            item_text(&it.blocks, &mut text);
+        }
+        self.rtl = bidi::direction(&text).or(outer).or(self.block_rtl);
+        let rtl = self.rtl.unwrap_or(false);
         self.list_depth += 1;
         let depth = self.list_depth;
         let n0 = start.unwrap_or(1);
@@ -582,6 +643,7 @@ impl<'a> Layouter<'a> {
             let base = y0 + (lh - (asc + desc)) / 2.0 + asc;
             let cx = x + ind;
             self.mark(it.line);
+            let marker = self.page.items.len();
             match (it.task, start) {
                 (Some(c), _) => match th.checkbox {
                     // Obsidian's box: 16 px, a faint border, 24 px left of the text and 0.3 em down. A done one is
@@ -610,10 +672,11 @@ impl<'a> Layouter<'a> {
                     // GitHub numbers a list inside one other list `i.`, and inside two or more `a.`. Obsidian keeps decimal.
                     let n = n0 + i as u64;
                     let label = match if th.flat_lists { 1 } else { depth } {
-                        1 => format!("{n}."),
-                        2 => format!("{}.", roman(n)),
-                        _ => format!("{}.", alpha(n)),
+                        1 => n.to_string(),
+                        2 => roman(n),
+                        _ => alpha(n),
                     };
+                    let label = if rtl { format!(".{label}") } else { format!("{label}.") };
                     let f = FontKey::new(tc.size, if th.tabular_numbers { TABULAR } else { 0 });
                     let lw = self.fonts.measure(f, &label);
                     let gap = self.fonts.measure(f, " ");
@@ -643,6 +706,9 @@ impl<'a> Layouter<'a> {
                     }
                 }
             }
+            if rtl {
+                self.page.items[marker..].iter_mut().for_each(|m| m.x = 2.0 * x + w - m.x - m.w);
+            }
             // A done task's text, Obsidian's way.
             let done = it.task == Some(true) && th.task_done.is_some();
             let old = (self.ink, self.struck);
@@ -653,16 +719,19 @@ impl<'a> Layouter<'a> {
                 self.take(base);
                 *y += lh;
             } else {
-                self.blocks(&it.blocks, cx, w - ind, y, tight || th.tight_items);
+                self.starts_item = true;
+                self.blocks(&it.blocks, if rtl { x } else { cx }, w - ind, y, tight || th.tight_items);
             }
             *y += self.fsize * th.item_pad * s;
             (self.ink, self.struck) = old;
         }
         // Obsidian's guide: a line down a nested list, under the bullet of the item that holds it.
         if let Some(c) = th.list_guide.filter(|_| depth > 1) {
-            self.rect(x - 0.85 * self.fsize * s, ly0, s.max(1.0), *y - ly0, c, 0.0);
+            let (off, gw) = (0.85 * self.fsize * s, s.max(1.0));
+            self.rect(if outer == Some(true) { x + w + off - gw } else { x - off }, ly0, gw, *y - ly0, c, 0.0);
         }
         self.list_depth -= 1;
+        self.rtl = outer;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -707,7 +776,7 @@ impl<'a> Layouter<'a> {
         let scroll = content_w > inner_w + 0.5;
         let old_clip = self.clip;
         if scroll {
-            self.page.hscroll.push(HScroll { x, y: y0, w, h: box_h, max: content_w + 2.0 * pad - w, bar_y: y0 + box_h - 10.0 * s });
+            self.page.hscroll.push(HScroll { x, y: y0, w, h: box_h, max: content_w + 2.0 * pad - w, start: 0.0, bar_y: y0 + box_h - 10.0 * s });
             self.clip = self.page.hscroll.len() as u16;
         }
         let is_diff = matches!(lang.to_ascii_lowercase().as_str(), "diff" | "patch");
@@ -761,7 +830,30 @@ impl<'a> Layouter<'a> {
                 let n = seg.chars().count();
                 let tx = self.note_text(seg);
                 let color = self.th.tok_color(t);
-                self.push(x + pad + col as f32 * adv, base, n as f32 * adv, asc + desc, Kind::Text { s: seg.to_string(), f, color, under: false, strike: false, asc, tx });
+                let (tx0, h) = (x + pad + col as f32 * adv, asc + desc);
+                let item = |s: &str, f: FontKey, tx: usize| Kind::Text { s: s.to_string(), f, color, under: false, strike: false, asc, tx };
+                if !bidi::has_rtl(seg) {
+                    self.push(tx0, base, n as f32 * adv, h, item(seg, f, tx));
+                    col += n;
+                    continue;
+                }
+                let runs = bidi::runs_apart_from_spaces(seg, &bidi::levels(seg, false));
+                let order = bidi::visual_order(&runs.iter().map(|r| r.1).collect::<Vec<_>>());
+                let mut xs = vec![(0.0, 0.0); runs.len()];
+                let mut at = tx0;
+                for i in order {
+                    let w = self.fonts.measure(f, &seg[runs[i].0.clone()]);
+                    xs[i] = (at, w);
+                    at += w;
+                }
+                let (mut tx, mut open) = (tx, vec![]);
+                for ((r, level), (rx, w)) in runs.into_iter().zip(xs) {
+                    let s = &seg[r];
+                    let it = self.push(rx, base, w, h, item(s, facing(f, s, level), tx));
+                    tx += s.chars().count();
+                    self.nest(&mut open, level, 0);
+                    self.page.items[it].phrases.clone_from(&open);
+                }
                 col += n;
             }
             // A wrapped line's rows join with no break.
@@ -866,7 +958,9 @@ impl<'a> Layouter<'a> {
         }
         let [pady, padx] = self.th.table_padding.map(|v| v * s);
         let mut tcn = self.base_tc();
-        tcn.align = Align::Left;
+        let rtl = self.line_rtl == Some(true);
+        let start = if rtl { Align::Right } else { Align::Left };
+        tcn.align = Some(start);
         tcn.lh = self.th.table_line_height;
         let mut tch = tcn.clone();
         tch.bits = SEMIBOLD;
@@ -916,11 +1010,13 @@ impl<'a> Layouter<'a> {
             .collect();
         let tw: f32 = cum[ncol] + bw;
         let scroll = tw > w + 0.5 * s;
+        let x = if rtl && !scroll { x + w - tw } else { x };
+        let left = |c: usize| if rtl { cum[ncol] - cum[c + 1] } else { cum[c] };
         let y0 = *y;
         let old_clip = self.clip;
         let hs_idx = self.page.hscroll.len();
         if scroll {
-            self.page.hscroll.push(HScroll { x, y: y0, w, h: 0.0, max: tw - w, bar_y: 0.0 });
+            self.page.hscroll.push(HScroll { x, y: y0, w, h: 0.0, max: tw - w, start: if rtl { tw - w } else { 0.0 }, bar_y: 0.0 });
             self.clip = self.page.hscroll.len() as u16;
         }
         let bc = self.th.rule;
@@ -939,10 +1035,10 @@ impl<'a> Layouter<'a> {
                 let cell: &[Inline] = cells.get(c).map(|v| &v[..]).unwrap_or(&[]);
                 let mut ty = ty0;
                 let mut t2 = tc.clone();
-                t2.align = aligns.get(c).copied().flatten().unwrap_or(if hdr && self.th.look == Look::Github { Align::Center } else { Align::Left });
+                t2.align = aligns.get(c).copied().flatten().or(Some(if hdr && self.th.look == Look::Github { Align::Center } else { start }));
                 self.pend_space = false;
                 let (items, links, anchors, numbers) = (self.page.items.len(), self.page.links.len(), self.fresh_anchors.len(), self.page.numbers.len());
-                self.inlines(cell, x + cum[c] + padx, cw - bw - 2.0 * padx, &mut ty, &t2);
+                self.inlines(cell, x + left(c) + padx, cw - bw - 2.0 * padx, &mut ty, &t2);
                 self.page.text.push(if c + 1 < ncol { '\t' } else { '\n' });
                 laid.push((items, links, anchors, numbers, ty - ty0));
             }
@@ -970,6 +1066,7 @@ impl<'a> Layouter<'a> {
         let cy = snap(y0 + top);
         self.rect(x, cy, tw, line, bc, 0.0);
         for &c in &cum {
+            let c = if rtl { cum[ncol] - c } else { c };
             self.rect(snap(x + c), snap(y0), line, cy + line - snap(y0), bc, 0.0);
         }
         let cy = cy + bw;
@@ -1034,11 +1131,41 @@ impl<'a> Layouter<'a> {
                 Inline::Soft => {
                     let f = FontKey::new(tc.size, tc.bits).tracked(tc.track);
                     let w = self.fonts.measure(f, " ");
-                    out.push(Atom { k: AtomKind::Space, w, f, color: tc.color, under: false, strike: false, link: 0, bg: Bg::None, ox: 0.0, shift: 0.0, cjk: false, up: 0.0, down: 0.0 });
+                    out.push(Atom {
+                        k: AtomKind::Space,
+                        w,
+                        f,
+                        color: tc.color,
+                        under: false,
+                        strike: false,
+                        link: 0,
+                        bg: Bg::None,
+                        ox: 0.0,
+                        shift: 0.0,
+                        cjk: false,
+                        levels: vec![],
+                        up: 0.0,
+                        down: 0.0,
+                    });
                 }
                 Inline::Hard => {
                     let f = FontKey::new(tc.size, tc.bits);
-                    out.push(Atom { k: AtomKind::Hard, w: 0.0, f, color: tc.color, under: false, strike: false, link: 0, bg: Bg::None, ox: 0.0, shift: 0.0, cjk: false, up: 0.0, down: 0.0 });
+                    out.push(Atom {
+                        k: AtomKind::Hard,
+                        w: 0.0,
+                        f,
+                        color: tc.color,
+                        under: false,
+                        strike: false,
+                        link: 0,
+                        bg: Bg::None,
+                        ox: 0.0,
+                        shift: 0.0,
+                        cjk: false,
+                        levels: vec![],
+                        up: 0.0,
+                        down: 0.0,
+                    });
                 }
                 Inline::FootRef(n, label) => {
                     self.page.urls.push(format!("#{NOTE}{label}"));
@@ -1067,6 +1194,7 @@ impl<'a> Layouter<'a> {
                         ox: 0.0,
                         shift: 0.0,
                         cjk: false,
+                        levels: vec![],
                         up,
                         down,
                     });
@@ -1097,7 +1225,22 @@ impl<'a> Layouter<'a> {
                     };
                     if let Some((bmp, dw, dh)) = drawn {
                         let f = FontKey::new(tc.size, tc.bits);
-                        out.push(Atom { k: AtomKind::Img(bmp), w: dw, f, color: tc.color, under: false, strike: false, link: *link, bg: Bg::None, ox: 0.0, shift: 0.0, cjk: false, up: dh, down: 0.0 });
+                        out.push(Atom {
+                            k: AtomKind::Img(bmp),
+                            w: dw,
+                            f,
+                            color: tc.color,
+                            under: false,
+                            strike: false,
+                            link: *link,
+                            bg: Bg::None,
+                            ox: 0.0,
+                            shift: 0.0,
+                            cjk: false,
+                            levels: vec![],
+                            up: dh,
+                            down: 0.0,
+                        });
                     } else {
                         // Loading, failed, or an SVG that would not draw: the alt text in its place.
                         let t = if alt.is_empty() { "[image]".to_string() } else { alt.clone() };
@@ -1130,7 +1273,7 @@ impl<'a> Layouter<'a> {
         }
         let f = out.get(at.wrapping_sub(1)).map_or(FontKey::new(tc.size, tc.bits), |a| a.f);
         let w = 0.9 * f.px();
-        out.insert(at, Atom { k: AtomKind::Ext, w, f, color, under: false, strike: false, link, bg: Bg::None, ox: 0.0, shift: 0.0, cjk: false, up: 0.0, down: 0.0 });
+        out.insert(at, Atom { k: AtomKind::Ext, w, f, color, under: false, strike: false, link, bg: Bg::None, ox: 0.0, shift: 0.0, cjk: false, levels: vec![], up: 0.0, down: 0.0 });
     }
 
     fn ruby_atoms(&mut self, base: &[Inline], rt: &[Inline], tc: &TextStyle, out: &mut Vec<Atom>) {
@@ -1138,7 +1281,7 @@ impl<'a> Layouter<'a> {
         let Some(first) = b.first() else { return };
         let mut small = tc.clone();
         small.size *= 0.5;
-        let mut r = self.atoms(rt, &small);
+        let (mut r, _) = self.directed(rt, &small);
         r.retain(|a| !matches!(a.k, AtomKind::Ext));
         let (mut ra, mut rd) = self.fonts.ascent_descent(FontKey::new(small.size, small.bits));
         for a in &r {
@@ -1151,8 +1294,8 @@ impl<'a> Layouter<'a> {
             lift = lift.max(if a.up > 0.0 { a.up } else { self.fonts.ascent_descent(a.f).0 - a.shift });
         }
         let (f, color) = (first.f, first.color);
-        let atom = |k, w, up| Atom { k, w, f, color, under: false, strike: false, link: 0, bg: Bg::None, ox: 0.0, shift: 0.0, cjk: false, up, down: 0.0 };
-        let mut head = atom(AtomKind::Ruby { rt: r, span: bw + 2.0 * pad, lift: lift + rd }, pad, lift + ra + rd);
+        let atom = |k, w, up| Atom { k, w, f, color, under: false, strike: false, link: 0, bg: Bg::None, ox: 0.0, shift: 0.0, cjk: false, levels: vec![], up, down: 0.0 };
+        let mut head = atom(AtomKind::Ruby { rt: r, span: bw + 2.0 * pad, lift: lift + rd, len: b.len() + usize::from(pad > 0.0) }, pad, lift + ra + rd);
         head.cjk = true;
         out.push(head);
         for a in &mut b {
@@ -1223,7 +1366,7 @@ impl<'a> Layouter<'a> {
                 return;
             }
             let w = me.fonts.measure(f, word);
-            out.push(Atom { k: AtomKind::Word(std::mem::take(word)), w, f, color, under, strike, link: st.link, bg, ox: 0.0, shift, cjk, up: 0.0, down: 0.0 });
+            out.push(Atom { k: AtomKind::Word(std::mem::take(word)), w, f, color, under, strike, link: st.link, bg, ox: 0.0, shift, cjk, levels: vec![], up: 0.0, down: 0.0 });
         };
         let sp_w = self.fonts.measure(f, " ");
         let mut chars = t.chars().peekable();
@@ -1233,7 +1376,7 @@ impl<'a> Layouter<'a> {
             if c.is_whitespace() && c != '\u{a0}' {
                 push_word(self, &mut word, out, std::mem::take(&mut brk));
                 if !matches!(out.last().map(|a| &a.k), Some(AtomKind::Space)) || out.len() == first_idx {
-                    out.push(Atom { k: AtomKind::Space, w: sp_w, f, color, under, strike, link: st.link, bg, ox: 0.0, shift, cjk: false, up: 0.0, down: 0.0 });
+                    out.push(Atom { k: AtomKind::Space, w: sp_w, f, color, under, strike, link: st.link, bg, ox: 0.0, shift, cjk: false, levels: vec![], up: 0.0, down: 0.0 });
                 }
             } else if is_cjk(c) {
                 push_word(self, &mut word, out, std::mem::take(&mut brk));
@@ -1267,8 +1410,125 @@ impl<'a> Layouter<'a> {
 
     fn inlines(&mut self, inl: &[Inline], x: f32, w: f32, y: &mut f32, tc: &TextStyle) {
         self.cur_w = w;
-        let atoms = self.atoms(inl, tc);
-        self.flow(atoms, x, w, y, tc);
+        let (atoms, rtl) = self.directed(inl, tc);
+        self.flow_rtl = rtl;
+        let align = tc.align.or(rtl.then_some(Align::Right));
+        self.flow(atoms, x, w, y, &TextStyle { align, ..tc.clone() });
+    }
+
+    fn directed(&mut self, inl: &[Inline], tc: &TextStyle) -> (Vec<Atom>, bool) {
+        let mut atoms = self.atoms(inl, tc);
+        if self.line_rtl.or(self.around()) != Some(true) && !atoms.iter().any(|a| matches!(&a.k, AtomKind::Word(t) if bidi::has_rtl(t))) {
+            return (atoms, false);
+        }
+        let (mut text, mut at, mut ruby, mut boxed) = (String::new(), vec![], 0usize, false);
+        for a in &atoms {
+            let padded = a.bg.side_pad(self.th).is_some();
+            if boxed && (!padded || a.ox > 0.0) {
+                text.push(bidi::END_ISOLATE);
+                boxed = false;
+            }
+            if ruby == 1 {
+                text.push(bidi::END_ISOLATE);
+            }
+            ruby = ruby.saturating_sub(1);
+            if let AtomKind::Ruby { len, .. } = a.k {
+                if ruby == 0 {
+                    text.push(bidi::ISOLATE);
+                }
+                ruby = ruby.max(len + 1);
+            }
+            if padded && !boxed {
+                text.push(bidi::ISOLATE);
+                boxed = true;
+            }
+            let start = text.len();
+            match &a.k {
+                AtomKind::Word(t) => text.push_str(t),
+                AtomKind::Space => text.push(' '),
+                AtomKind::Hard => text.push(bidi::PARAGRAPH),
+                _ => text.push(bidi::OBJECT),
+            }
+            at.push(start..text.len());
+        }
+        let rtl = self.line_rtl.unwrap_or_else(|| {
+            let mut written = String::new();
+            inline_text(inl, &mut written);
+            bidi::direction(&written).or(self.around()).unwrap_or(false)
+        });
+        let levels = bidi::levels(&text, rtl);
+        for (a, at) in atoms.iter_mut().zip(at) {
+            a.levels = levels[at].to_vec();
+        }
+        (atoms, rtl)
+    }
+
+    fn pieces(&mut self, mut a: Atom) -> Vec<(Atom, u8)> {
+        let runs = bidi::runs(&std::mem::take(&mut a.levels));
+        let level = runs.first().map_or(0, |r| r.1);
+        if runs.len() < 2 {
+            return vec![(a, level)];
+        }
+        let t = match std::mem::replace(&mut a.k, AtomKind::Gap) {
+            AtomKind::Word(t) => t,
+            k => return vec![(Atom { k, ..a }, level)],
+        };
+        let end_pad = a.w - a.ox - self.fonts.measure(a.f, &t);
+        let last = runs.len() - 1;
+        let mut out = Vec::with_capacity(runs.len());
+        for (i, (r, level)) in runs.into_iter().enumerate() {
+            let s = &t[r];
+            let ox = if i == 0 { a.ox } else { 0.0 };
+            let w = ox + self.fonts.measure(a.f, s) + if i == last { end_pad } else { 0.0 };
+            out.push((Atom { k: AtomKind::Word(s.to_string()), w, ox, ..a.clone() }, level));
+        }
+        out
+    }
+
+    fn nest(&mut self, open: &mut Vec<Phrase>, level: u8, base: u8) {
+        open.truncate(usize::from(level.saturating_sub(base)));
+        while open.len() < usize::from(level.saturating_sub(base)) {
+            self.phrases += 1;
+            open.push(Phrase { id: self.phrases, in_rtl: (usize::from(base) + open.len()) % 2 == 1 });
+        }
+    }
+
+    fn place_pads(&mut self, line: &mut [Atom], levels: &[u8], order: &[usize]) {
+        let mut i = 0;
+        while i < line.len() {
+            let bg = line[i].bg;
+            let Some(em) = bg.side_pad(self.th) else {
+                i += 1;
+                continue;
+            };
+            let n = 1 + line[i + 1..].iter().take_while(|a| a.bg == bg && a.ox == 0.0).count();
+            let span = i..i + n;
+            i += n;
+            let base = levels[span.clone()].iter().copied().min().unwrap_or(0);
+            if base % 2 == 0 && levels[span.clone()].iter().all(|&l| l == base) {
+                continue;
+            }
+            let (mut starts, mut ends, mut pad) = (false, false, 0.0);
+            for a in &mut line[span.clone()] {
+                let AtomKind::Word(t) = &a.k else { continue };
+                let w = self.fonts.measure(a.f, t);
+                pad = em * a.f.px();
+                starts |= a.ox > 0.0;
+                ends |= a.w - a.ox - w > pad / 2.0;
+                (a.w, a.ox) = (w, 0.0);
+            }
+            let (left, right) = if base % 2 == 1 { (ends, starts) } else { (starts, ends) };
+            let mut words = order.iter().copied().filter(|k| span.contains(k) && matches!(line[*k].k, AtomKind::Word(_)));
+            let Some(first) = words.next() else { continue };
+            let last = words.next_back().unwrap_or(first);
+            if left {
+                line[first].ox = pad;
+                line[first].w += pad;
+            }
+            if right {
+                line[last].w += pad;
+            }
+        }
     }
 
     fn flow(&mut self, atoms: Vec<Atom>, x: f32, w: f32, y: &mut f32, tc: &TextStyle) {
@@ -1325,7 +1585,11 @@ impl<'a> Layouter<'a> {
             {
                 let chars: Vec<char> = s.chars().collect();
                 if chars.len() > 1 {
-                    let (mut lo, mut hi) = (1usize, chars.len());
+                    let mut hi = 2usize;
+                    while hi < chars.len() && self.fonts.measure(a.f, &chars[..hi].iter().collect::<String>()) <= w {
+                        hi *= 2;
+                    }
+                    let (mut lo, mut hi) = (hi / 2, hi.min(chars.len()));
                     while lo < hi {
                         let mid = (lo + hi).div_ceil(2);
                         let p: String = chars[..mid].iter().collect();
@@ -1343,10 +1607,13 @@ impl<'a> Layouter<'a> {
                     let head: String = chars[..n].iter().collect();
                     let rest: String = chars[n..].iter().collect();
                     let mut h = a.clone();
+                    h.levels.truncate(head.len());
                     h.k = AtomKind::Word(head);
                     h.w = piece_w;
                     let mut r = a.clone();
-                    let rw = self.fonts.measure(a.f, &rest);
+                    r.levels.drain(..a.levels.len() - rest.len().min(a.levels.len()));
+                    let left = a.w - piece_w;
+                    let rw = if left > 3.0 * w { left } else { self.fonts.measure(a.f, &rest) };
                     r.k = AtomKind::Word(rest);
                     r.w = rw;
                     r.ox = 0.0;
@@ -1385,19 +1652,25 @@ impl<'a> Layouter<'a> {
                 down = down.max(a.down + half.min(2.0));
             }
         }
+        let (mut line, levels): (Vec<Atom>, Vec<u8>) = line.drain(..).flat_map(|a| self.pieces(a)).unzip();
+        let order = bidi::visual_order(&levels);
+        self.place_pads(&mut line, &levels, &order);
         let width: f32 = line.iter().map(|a| a.w).sum();
-        let mut cx = match tc.align {
+        let mut cx = match tc.align.unwrap_or_default() {
             Align::Center => x + ((w - width) / 2.0).max(0.0),
             Align::Right => x + (w - width).max(0.0),
             Align::Left => x,
         };
+        let mut xs = vec![0.0; line.len()];
         let base = *y + up;
         // A tall row, such as an image's, has its number at its top.
         self.take(if up + down > 2.0 * lh { *y + asc + half } else { base });
         let mut bg_run: Option<(Bg, f32, f32, FontKey, usize)> = None;
         let mut link_run: Option<(u32, f32, f32)> = None;
-        for (i, a) in line.iter().enumerate() {
-            let x0 = cx;
+        for i in order {
+            let (a, x0) = (&line[i], cx);
+            xs[i] = x0;
+            cx += a.w;
             match (&mut bg_run, a.bg) {
                 (Some((k, _, e, _, _)), b) if *k == b && b != Bg::None => *e = x0 + a.w,
                 _ => {
@@ -1421,6 +1694,17 @@ impl<'a> Layouter<'a> {
                     }
                 }
             }
+        }
+        if let Some((k, s0, e0, f, idx)) = bg_run.take() {
+            self.fill_bg(idx, k, s0, e0, base, f);
+        }
+        if let Some((l, s0, e0)) = link_run.take() {
+            self.emit_link(l, s0, e0, *y, up + down);
+        }
+        let mut open: Vec<Phrase> = vec![];
+        for (i, (a, &x0)) in line.iter().zip(&xs).enumerate() {
+            let pushed = self.page.items.len();
+            self.nest(&mut open, levels[i], u8::from(self.flow_rtl));
             match &a.k {
                 AtomKind::Word(t) => {
                     if a.link > 0
@@ -1434,8 +1718,8 @@ impl<'a> Layouter<'a> {
                     }
                     let (fa, fd) = self.fonts.ascent_descent(a.f);
                     let tx = self.note_text(t);
-                    let tw = a.w - a.ox - a.bg.side_pad(self.th).filter(|_| is_last_word(line, i)).map_or(0.0, |em| a.f.px() * em);
-                    self.push(x0 + a.ox, base + a.shift - fa, tw, fa + fd, Kind::Text { s: t.clone(), f: a.f, color: a.color, under: a.under, strike: a.strike, asc: fa, tx });
+                    let tw = if a.bg.side_pad(self.th).is_some() { self.fonts.measure(a.f, t) } else { a.w };
+                    self.push(x0 + a.ox, base + a.shift - fa, tw, fa + fd, Kind::Text { s: t.clone(), f: facing(a.f, t, levels[i]), color: a.color, under: a.under, strike: a.strike, asc: fa, tx });
                 }
                 AtomKind::Space => {
                     self.pend_space = true;
@@ -1453,7 +1737,10 @@ impl<'a> Layouter<'a> {
                     let dh = a.up;
                     self.push(x0, base - dh, a.w, dh, Kind::Img(b.clone()));
                 }
-                AtomKind::Ruby { rt, span, lift } => self.emit_reading(rt, x0, *span, base - lift),
+                AtomKind::Ruby { rt, span, lift, .. } => {
+                    let left = ruby_left(&line[i..], &xs[i..], *span);
+                    self.emit_reading(rt, left, *span, base - lift);
+                }
                 AtomKind::Gap => {}
                 AtomKind::Math(m) => {
                     let mb = m.clone();
@@ -1478,16 +1765,11 @@ impl<'a> Layouter<'a> {
                 }
                 AtomKind::Hard => {}
             }
-            cx += a.w;
-        }
-        if let Some((k, s0, e0, f, idx)) = bg_run.take() {
-            self.fill_bg(idx, k, s0, e0, base, f);
-        }
-        if let Some((l, s0, e0)) = link_run.take() {
-            self.emit_link(l, s0, e0, *y, up + down);
+            if !open.is_empty() {
+                self.page.items[pushed..].iter_mut().for_each(|it| it.phrases.clone_from(&open));
+            }
         }
         *y += up + down;
-        line.clear();
         if hard {
             self.page.text.push('\n');
             self.pend_space = false;
@@ -1505,16 +1787,28 @@ impl<'a> Layouter<'a> {
             Bg::Mark | Bg::None => (0xff000000 | self.th.mark_bg, None, 2.0 * s),
         };
         let pad = if kind == Bg::Mark { 0.0 } else { 0.1 * f.px() };
-        self.page.items[idx] = Item { x: x0, y: base - a - pad, w: x1 - x0, h: a + d + 2.0 * pad, clip: self.clip, k: Kind::Rect { fill, stroke, radius: r } };
+        self.page.items[idx] = Item { x: x0, y: base - a - pad, w: x1 - x0, h: a + d + 2.0 * pad, clip: self.clip, k: Kind::Rect { fill, stroke, radius: r }, phrases: vec![] };
     }
 
     fn emit_reading(&mut self, rt: &[Atom], x: f32, span: f32, base: f32) {
-        let mut rx = x + (span - rt.iter().map(|r| r.w).sum::<f32>()) / 2.0;
-        for r in rt {
+        let (rt_line, levels): (Vec<Atom>, Vec<u8>) = rt.iter().cloned().flat_map(|a| self.pieces(a)).unzip();
+        let mut next = x + (span - rt_line.iter().map(|r| r.w).sum::<f32>()) / 2.0;
+        let mut xs = vec![0.0; rt_line.len()];
+        for i in bidi::visual_order(&levels) {
+            xs[i] = next;
+            next += rt_line[i].w;
+        }
+        for (i, (r, &rx)) in rt_line.iter().zip(&xs).enumerate() {
             let (fa, fd) = self.fonts.ascent_descent(r.f);
             match &r.k {
                 AtomKind::Word(t) => {
-                    self.push(rx + r.ox, base + r.shift - fa, r.w - r.ox, fa + fd, Kind::Text { s: t.clone(), f: r.f, color: r.color, under: r.under, strike: r.strike, asc: fa, tx: NO_TEXT });
+                    self.push(
+                        rx + r.ox,
+                        base + r.shift - fa,
+                        r.w - r.ox,
+                        fa + fd,
+                        Kind::Text { s: t.clone(), f: facing(r.f, t, levels[i]), color: r.color, under: r.under, strike: r.strike, asc: fa, tx: NO_TEXT },
+                    );
                 }
                 AtomKind::Img(b) => {
                     self.push(rx, base - r.up, r.w, r.up, Kind::Img(b.clone()));
@@ -1523,13 +1817,12 @@ impl<'a> Layouter<'a> {
                     let mb = m.clone();
                     self.emit_math(&mb, rx, base + r.shift, r.color, false);
                 }
-                AtomKind::Ruby { rt, span, lift } => self.emit_reading(rt, rx, *span, base - lift),
+                AtomKind::Ruby { rt, span, lift, .. } => self.emit_reading(rt, ruby_left(&rt_line[i..], &xs[i..], *span), *span, base - lift),
                 _ => {}
             }
             if r.link != 0 {
                 self.emit_link(r.link, rx, rx + r.w, base - fa.max(r.up), fa.max(r.up) + fd.max(r.down));
             }
-            rx += r.w;
         }
     }
 
@@ -1544,9 +1837,55 @@ fn external(url: &str) -> bool {
     ["http", "https", "mailto"].iter().any(|k| scheme.eq_ignore_ascii_case(k))
 }
 
-/// Whether no later word on the line shares `line[i]`'s background.
-fn is_last_word(line: &[Atom], i: usize) -> bool {
-    !line[i + 1..].iter().any(|a| matches!(a.k, AtomKind::Word(_)) && a.bg == line[i].bg)
+fn facing(f: FontKey, t: &str, level: u8) -> FontKey {
+    if level == 0 && !bidi::has_rtl(t) { f } else { FontKey { lead: bidi::lead(t, level), ..f } }
+}
+
+fn ruby_left(line: &[Atom], xs: &[f32], span: f32) -> f32 {
+    let mut used = 0.0;
+    let covered = line.iter().zip(xs).take_while(|(a, _)| {
+        let more = used < span - 0.5;
+        used += a.w;
+        more
+    });
+    covered.map(|(_, &x)| x).fold(f32::INFINITY, f32::min).min(xs[0])
+}
+
+fn inline_text(inl: &[Inline], out: &mut String) {
+    for i in inl {
+        match i {
+            Inline::Text(t, m) if !m.code && !m.kbd => out.push_str(t),
+            Inline::Text(t, _) => {
+                out.push(bidi::ISOLATE);
+                out.push_str(t);
+                out.push(bidi::END_ISOLATE);
+            }
+            Inline::Ruby { base, .. } => inline_text(base, out),
+            _ => {}
+        }
+    }
+}
+
+fn item_text(blocks: &[Block], out: &mut String) {
+    for b in blocks {
+        match b {
+            Block::Para(v, _) | Block::Text(v, _) | Block::Heading(_, v, ..) => {
+                inline_text(v, out);
+            }
+            Block::Quote(bs) | Block::Align(_, bs) | Block::Dir { blocks: bs, .. } => item_text(bs, out),
+            Block::Alert { title, body, .. } => {
+                inline_text(title.as_deref().unwrap_or_default(), out);
+                item_text(body, out);
+            }
+            Block::Table { head, rows, .. } => head.iter().chain(rows.iter().flatten()).for_each(|cell| inline_text(cell, out)),
+            Block::Details { summary, body, .. } => {
+                inline_text(summary, out);
+                item_text(body, out);
+            }
+            Block::List { items, .. } => items.iter().for_each(|it| item_text(&it.blocks, out)),
+            _ => {}
+        }
+    }
 }
 
 /// `n` in lower-case Roman numerals, as CSS's `lower-roman` counts. Outside 1 to 3999 CSS falls back to decimal,
@@ -1597,7 +1936,7 @@ fn obsidian_color(k: Alert, dark: bool) -> Rgb {
 
 fn edge(b: &Block, pick: fn(&[Block]) -> Option<&Block>) -> &Block {
     match b {
-        Block::Align(_, bs) => pick(bs).map_or(b, |c| edge(c, pick)),
+        Block::Align(_, bs) | Block::Dir { blocks: bs, .. } => pick(bs).map_or(b, |c| edge(c, pick)),
         _ => b,
     }
 }
