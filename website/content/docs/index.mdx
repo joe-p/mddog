@@ -73,6 +73,25 @@ To update, rerun the same command.
 </details>
 
 <details>
+  <summary>Install with Cargo</summary>
+
+  To download a prebuilt binary with [cargo-binstall](https://github.com/cargo-bins/cargo-binstall):
+
+  ```sh
+  cargo binstall mddog
+  ```
+
+  To build it from source instead, which needs Rust 1.94 or later:
+
+  ```sh
+  cargo install mddog
+  ```
+
+  Either one puts `mdd` in `~/.cargo/bin`. To update, rerun the same command.
+
+</details>
+
+<details>
   <summary>Build from source</summary>
 
   Install [Rust](https://rust-lang.org/tools/install/) first, then run:
@@ -95,7 +114,7 @@ First, remove the `mdd` binary:
 - If you installed with the install script: `rm ~/.local/bin/mdd`
 - If you installed with Homebrew: `brew uninstall mddog`
 - If you installed with Nix: `nix profile remove mddog`
-- If you built from source: `cargo uninstall mddog`
+- If you installed with Cargo or built from source: `cargo uninstall mddog`
 
 Next, remove the image cache:
 
