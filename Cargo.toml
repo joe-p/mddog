@@ -1,10 +1,10 @@
 [package]
 name = "mddog"
-version = "1.16.0"
+version = "1.17.0"
 edition = "2024"
 description = "Read Markdown in your terminal like it's on GitHub or Obsidian, with big headings, diagrams, and math"
 license = "MIT"
-rust-version = "1.94"
+rust-version = "1.95"
 repository = "https://github.com/qu8n/mddog"
 homepage = "https://mddog.dev"
 documentation = "https://mddog.dev/docs"
