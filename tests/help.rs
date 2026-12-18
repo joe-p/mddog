@@ -2358,6 +2358,54 @@ fn backspace_after_a_file_switch_and_resize_returns_to_the_same_text() {
 }
 
 #[test]
+fn forward_reopens_the_file_back_left_at_the_same_text() {
+    let dir = scratch("forwardswitch");
+    let trace = dir.join("trace.log");
+    std::fs::create_dir_all(dir.join(".git")).unwrap();
+    std::fs::copy(GFM, dir.join("gfm.md")).unwrap();
+    std::fs::write(dir.join("zulu.md"), "# One\n\nsecond\n").unwrap();
+    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("XDG_CONFIG_HOME", dir.to_str().unwrap())];
+    let Viewer { mut child, mut tty, out } = start(&[], Some(&dir), 100, &env, false);
+    let probe = wait_for(&out, 0, b"\x1b[c");
+    wait_for(&out, probe, b"zulu.md");
+    std::thread::sleep(Duration::from_millis(300));
+    tty.write_all(b"zulu\r").unwrap();
+    wait_count(&trace, "file opened", 1);
+    tty.write_all(b"\x10\x15").unwrap();
+    wait_for(&out, probe, b"gfm.md");
+    std::thread::sleep(Duration::from_millis(300));
+    tty.write_all(b"gfm\r").unwrap();
+    wait_count(&trace, "file opened", 2);
+    tty.write_all(&b"j".repeat(60)).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    let before = top_after(&trace, "key Char('j')");
+    tty.write_all(b"5").unwrap();
+    top_after(&trace, "key Char('5')");
+    std::thread::sleep(Duration::from_millis(300));
+    let jumped = top_after(&trace, "key Char('5')");
+    tty.write_all(b"\x7f\x7f").unwrap();
+    wait_count(&trace, "file opened", 3);
+    let size = libc::winsize { ws_row: 40, ws_col: 60, ws_xpixel: 60 * 18, ws_ypixel: 40 * 38 };
+    resize(&tty, size);
+    top_after(&trace, "mark resize");
+    std::thread::sleep(Duration::from_millis(500));
+    tty.write_all(b"\t").unwrap();
+    wait_count(&trace, "file opened", 4);
+    std::thread::sleep(Duration::from_millis(500));
+    let reopened = top_after(&trace, "mark file opened");
+    tty.write_all(b"\t").unwrap();
+    wait_count(&trace, "key Ctrl('i')", 2);
+    std::thread::sleep(Duration::from_millis(500));
+    let forward = top_after(&trace, "key Ctrl('i')");
+    tty.write_all(b"q").unwrap();
+    let _ = exits_within(&mut child, LIMIT);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!before.is_empty() && before != jumped);
+    assert_eq!(reopened, before, "forward reopened the file at another place");
+    assert_eq!(forward, jumped, "forward went to another place after a file switch and a resize");
+}
+
+#[test]
 fn a_link_to_the_page_itself_jumps_without_reloading() {
     let dir = scratch("selflink");
     let trace = dir.join("trace.log");

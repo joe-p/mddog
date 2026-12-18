@@ -2,7 +2,7 @@ use super::keys::{Bind, Cmd, Keymap, Look};
 use super::labels::{self, Labels};
 use crate::term::Key;
 
-/// How many places Backspace goes back through: jumps in a file, and files.
+/// How many places Back goes through: jumps in a file, and files.
 pub const HISTORY: usize = 50;
 pub const WHEEL: u32 = 3;
 pub const CODE_WHEEL: i32 = 6;
@@ -165,6 +165,7 @@ pub enum Action {
     Suspend,
     Browse,
     BackFile,
+    ForwardFile,
     OpenThemes,
     PreviewTheme,
     PickTheme,
@@ -205,9 +206,11 @@ pub struct App {
     pub missing: bool,
     /// Backspace with no jump left goes back to the file opened before this one.
     pub back_file: bool,
+    pub forward_file: bool,
     pub themes: Option<super::themes::List>,
     last_query: String,
     back: Vec<u32>,
+    forward: Vec<u32>,
     pinned: Option<usize>,
     prefix: Option<char>,
     numkey: Option<(char, usize)>,
@@ -350,6 +353,10 @@ impl App {
         self.back_file = back_file;
     }
 
+    pub fn set_forward_file(&mut self, forward_file: bool) {
+        self.forward_file = forward_file;
+    }
+
     pub fn relocate_matches(&mut self, rows: Vec<u32>) {
         self.matches = rows;
         if self.current >= self.matches.len() {
@@ -387,22 +394,30 @@ impl App {
     pub fn jump(&mut self, row: u32) -> Vec<Action> {
         let from = self.scroll;
         let a = self.scroll_to(row);
-        if self.scroll != from && self.back.last() != Some(&from) {
-            self.back.push(from);
-            if self.back.len() > HISTORY {
-                self.back.remove(0);
+        if self.scroll != from {
+            self.clear_forward();
+            if self.back.last() != Some(&from) {
+                self.back.push(from);
+                if self.back.len() > HISTORY {
+                    self.back.remove(0);
+                }
             }
         }
         a
     }
 
-    /// The rows Backspace returns to, oldest first.
-    pub fn back_rows(&self) -> &[u32] {
-        &self.back
+    pub fn clear_forward(&mut self) {
+        self.forward.clear();
+        self.forward_file = false;
     }
 
-    /// Moves the Backspace history to a new layout, one row for each in `back_rows`.
-    pub fn set_back_rows(&mut self, rows: Vec<u32>) {
+    /// The rows Back returns to, oldest first, then the rows Forward returns to, furthest first.
+    pub fn history_rows(&self) -> Vec<u32> {
+        [self.back.as_slice(), &self.forward].concat()
+    }
+
+    pub fn set_history_rows(&mut self, mut rows: Vec<u32>) {
+        self.forward = rows.split_off(self.back.len().min(rows.len()));
         self.back = rows;
     }
 
@@ -410,7 +425,24 @@ impl App {
         let Some(row) = self.back.pop() else {
             return vec![if self.back_file { Action::BackFile } else { Action::Notice("Nothing to go back to".into()) }];
         };
-        self.scroll_to(row)
+        let from = self.scroll;
+        let a = self.scroll_to(row);
+        if self.scroll != from {
+            self.forward.push(from);
+        }
+        a
+    }
+
+    fn go_forward(&mut self) -> Vec<Action> {
+        let Some(row) = self.forward.pop() else {
+            return vec![if self.forward_file { Action::ForwardFile } else { Action::Notice("Nothing to go forward to".into()) }];
+        };
+        let from = self.scroll;
+        let a = self.scroll_to(row);
+        if self.scroll != from {
+            self.back.push(from);
+        }
+        a
     }
 
     pub fn follow_toc(&mut self) {
@@ -739,6 +771,7 @@ impl App {
                 vec![Action::Help]
             }
             Cmd::Back => self.go_back(),
+            Cmd::Forward => self.go_forward(),
             Cmd::Find => {
                 self.prompt = Some(String::new());
                 self.numkey = None;
@@ -1745,6 +1778,76 @@ mod tests {
     }
 
     #[test]
+    fn forward_retraces_back() {
+        let key = Key::Ctrl('i');
+        let mut a = app(100, 20);
+        assert_eq!(a.handle(key), vec![Action::Notice("Nothing to go forward to".into())]);
+        a.jump(20);
+        a.jump(40);
+        a.handle(Key::Backspace);
+        a.handle(Key::Backspace);
+        assert_eq!(a.scroll, 0);
+        assert_eq!(a.handle(key), vec![Action::Glide]);
+        assert_eq!(a.scroll, 20);
+        a.handle(key);
+        assert_eq!(a.scroll, 40);
+        assert_eq!(a.handle(key), vec![Action::Notice("Nothing to go forward to".into())]);
+        a.handle(Key::Ctrl('o'));
+        assert_eq!(a.scroll, 20);
+    }
+
+    #[test]
+    fn forward_returns_to_the_row_back_left_after_scrolling() {
+        let mut a = app(100, 20);
+        a.jump(40);
+        a.handle(Key::Char('j'));
+        a.handle(Key::Backspace);
+        a.handle(Key::Char('j'));
+        a.handle(Key::Ctrl('i'));
+        assert_eq!(a.scroll, 41);
+        a.handle(Key::Backspace);
+        assert_eq!(a.scroll, 1);
+    }
+
+    #[test]
+    fn a_new_jump_clears_forward() {
+        let mut a = app(100, 20);
+        a.jump(40);
+        a.handle(Key::Backspace);
+        a.set_forward_file(true);
+        a.jump(0);
+        assert!(a.forward_file, "a jump that doesn't move keeps it");
+        a.jump(60);
+        assert_eq!(a.handle(Key::Ctrl('i')), vec![Action::Notice("Nothing to go forward to".into())]);
+        assert_eq!(a.scroll, 60);
+    }
+
+    #[test]
+    fn forward_goes_to_the_next_file_after_the_jumps() {
+        let mut a = app(100, 20);
+        a.jump(40);
+        a.handle(Key::Backspace);
+        a.set_forward_file(true);
+        assert_eq!(a.handle(Key::Ctrl('i')), vec![Action::Glide]);
+        assert_eq!(a.handle(Key::Ctrl('i')), vec![Action::ForwardFile]);
+    }
+
+    #[test]
+    fn new_layout_rows_keep_back_and_forward_apart() {
+        let mut a = app(100, 20);
+        a.jump(20);
+        a.jump(40);
+        a.handle(Key::Backspace);
+        assert_eq!(a.history_rows(), [0, 40]);
+        a.set_history_rows(vec![5, 50]);
+        a.handle(Key::Ctrl('i'));
+        assert_eq!(a.scroll, 50);
+        a.handle(Key::Backspace);
+        a.handle(Key::Backspace);
+        assert_eq!(a.scroll, 5);
+    }
+
+    #[test]
     fn s11_esc_clears_never_quits() {
         let mut a = app(100, 20);
         a.query = "x".into();
@@ -2466,6 +2569,7 @@ mod tests {
             "Home" => one(Key::Home),
             "End" => one(Key::End),
             "Backspace" => one(Key::Backspace),
+            "Tab" => one(Key::Ctrl('i')),
             "Enter" => one(Key::Enter),
             "Esc" => one(Key::Esc),
             "Cmd-c" | "Super-c" => one(Key::Copy),
@@ -2493,6 +2597,7 @@ mod tests {
         a.query = "x".into();
         a.matches = vec![10, 60, 100];
         a.back = vec![3];
+        a.forward = vec![7];
         let heads: Vec<Heading> = (0..12).map(|i| h(1, "H", i * 15)).collect();
         a.set_headings(&heads);
         a
@@ -2500,7 +2605,7 @@ mod tests {
 
     fn fingerprint(a: &App) -> String {
         format!(
-            "{} {} {} {} {} {:?} {} {} {} {:?} {:?} {} {:?} {}",
+            "{} {} {} {} {} {:?} {} {} {} {:?} {:?} {} {:?} {} {}",
             a.scroll,
             a.wrap,
             a.gutter,
@@ -2514,7 +2619,8 @@ mod tests {
             a.numkey,
             a.reverse,
             a.pinned,
-            a.back.len()
+            a.back.len(),
+            a.forward.len()
         )
     }
 

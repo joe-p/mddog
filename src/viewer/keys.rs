@@ -21,6 +21,7 @@ pub enum Cmd {
     ScrollLeft,
     ScrollRight,
     Back,
+    Forward,
     Find,
     NextMatch,
     PrevMatch,
@@ -53,6 +54,7 @@ const ALL: &[(Cmd, &str, &[&str])] = &[
     (Cmd::ScrollLeft, "scroll_left", &["←", "h"]),
     (Cmd::ScrollRight, "scroll_right", &["→", "l"]),
     (Cmd::Back, "back", &["Backspace", "Ctrl-o"]),
+    (Cmd::Forward, "forward", &["Tab"]),
     (Cmd::Find, "find", &["/", "Ctrl-f"]),
     (Cmd::NextMatch, "next_match", &["n"]),
     (Cmd::PrevMatch, "prev_match", &["N"]),
@@ -150,7 +152,7 @@ pub fn parse(name: &str) -> Option<Bind> {
             if let Some(rest) = lower.strip_prefix("ctrl-") {
                 let mut cs = rest.chars();
                 return match (cs.next(), cs.next()) {
-                    (Some(c), None) if c.is_ascii_lowercase() && !"czhijm".contains(c) => Some(Bind::One(Key::Ctrl(c))),
+                    (Some(c), None) if c.is_ascii_lowercase() && !"czhjm".contains(c) => Some(Bind::One(Key::Ctrl(c))),
                     _ => None,
                 };
             }
@@ -316,6 +318,7 @@ pub const SECTIONS: &[Section] = &[
             cmd(Cmd::ScrollLeft, &[], "Wide code and tables left"),
             cmd(Cmd::ScrollRight, &[], "Wide code and tables right"),
             cmd(Cmd::Back, &[], "Back to before a jump or the last file"),
+            cmd(Cmd::Forward, &[], "Forward again after going back"),
         ],
     },
     Section {
@@ -421,14 +424,25 @@ mod tests {
         assert_eq!(parse("pgup"), Some(Bind::One(Key::PageUp)));
         assert_eq!(parse("SPACE"), Some(Bind::One(Key::Char(' '))));
         assert_eq!(parse("tab"), Some(Bind::One(Key::Ctrl('i'))));
+        assert_eq!(parse("Ctrl-i"), parse("Tab"));
         assert_eq!(parse("Tab").map(Bind::name).as_deref(), Some("Tab"));
         assert_eq!(parse("zz"), Some(Bind::Two('z', 'z')));
     }
 
     #[test]
     fn fixed_and_unknown_keys_are_refused() {
-        for k in ["Ctrl-c", "Ctrl-z", "Ctrl-i", "Ctrl-j", "Ctrl-h", "Ctrl-m", "Ctrl-1", "Enter", "Esc", "1", "a1", "Foo", "abc", "", " "] {
+        for k in ["Ctrl-c", "Ctrl-z", "Ctrl-j", "Ctrl-h", "Ctrl-m", "Ctrl-1", "Enter", "Esc", "1", "a1", "Foo", "abc", "", " "] {
             assert_eq!(parse(k), None, "{k}");
+        }
+    }
+
+    #[test]
+    fn a_configured_tab_wins_over_forward() {
+        assert_eq!(Keymap::default().key(Key::Ctrl('i')), Some(Cmd::Forward));
+        for tab in ["Tab", "Ctrl-i"] {
+            let (map, _, notes) = build(&[("next_section", &[tab])]);
+            assert_eq!(map.key(Key::Ctrl('i')), Some(Cmd::NextSection));
+            assert_eq!(notes, [""; 0]);
         }
     }
 

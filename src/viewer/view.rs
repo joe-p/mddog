@@ -268,8 +268,7 @@ enum Land {
 struct Place {
     /// The view, None at the top.
     view: Option<position::Anchor>,
-    /// Each Backspace row, as `back_anchors` takes them.
-    back: Vec<Option<position::Anchor>>,
+    history: Vec<Option<position::Anchor>>,
     /// The source the anchors were taken from.
     src: String,
 }
@@ -351,6 +350,7 @@ pub struct Viewer {
     title_saved: Option<String>,
     page_stale: bool,
     history: Vec<Visit>,
+    future: Vec<Visit>,
     /// Where `render_doc` puts the page instead of the top.
     restore_at: Option<Place>,
     /// Where `render_doc` scrolls to on a page opened by a link.
@@ -590,6 +590,7 @@ fn start(file: PathBuf, stdin: bool, list: Option<PathBuf>) -> i32 {
         picker,
         preview: None,
         history: Vec::new(),
+        future: Vec::new(),
         restore_at: None,
         land_on: None,
     };
@@ -952,6 +953,9 @@ impl Viewer {
         for a in actions {
             show |= self.act(a);
         }
+        if !self.app.forward_file {
+            self.future.clear();
+        }
         show
     }
 
@@ -1158,7 +1162,11 @@ impl Viewer {
                 true
             }
             Action::BackFile => {
-                self.back_file();
+                self.step_file(false);
+                false
+            }
+            Action::ForwardFile => {
+                self.step_file(true);
                 false
             }
             Action::Copy => {
@@ -1552,9 +1560,8 @@ impl Viewer {
         if at_px > 0 { position::capture(&self.layout.blocks, f64::from(at_px) / self.scale) } else { None }
     }
 
-    /// Where each Backspace row is in the content, as `anchor` takes the view's.
-    fn back_anchors(&self) -> Vec<Option<position::Anchor>> {
-        self.app.back_rows().iter().map(|&r| if r > 0 { position::capture(&self.layout.blocks, f64::from(self.phase + r * self.cell_h) / self.scale) } else { None }).collect()
+    fn history_anchors(&self) -> Vec<Option<position::Anchor>> {
+        self.app.history_rows().iter().map(|&r| if r > 0 { position::capture(&self.layout.blocks, f64::from(self.phase + r * self.cell_h) / self.scale) } else { None }).collect()
     }
 
     fn region(&self, (col, row): (u16, u16)) -> Region {
@@ -1577,19 +1584,17 @@ impl Viewer {
         self.settle(px);
     }
 
-    /// Puts the Backspace rows back on the same content after a new layout, with `line`
-    /// mapping an old source line to the new source.
-    fn restore_back(&mut self, anchors: &[Option<position::Anchor>], line: impl Fn(u32) -> u32) {
+    fn restore_history(&mut self, anchors: &[Option<position::Anchor>], line: impl Fn(u32) -> u32) {
         let rows = self
             .app
-            .back_rows()
+            .history_rows()
             .iter()
             .zip(anchors)
             .map(|(&r, a)| {
                 a.and_then(|a| position::restore(&self.layout.blocks, position::Anchor { line: line(a.line), offset: a.offset })).map_or(r, |y| self.px_of(y).saturating_sub(self.phase) / self.cell_h)
             })
             .collect();
-        self.app.set_back_rows(rows);
+        self.app.set_history_rows(rows);
     }
 
     /// Where the view is drawn: the glide's position while one runs, else `scroll_px`.
@@ -1758,10 +1763,10 @@ impl Viewer {
         self.page_stale = false;
         let code = if keep { self.engine.code_positions() } else { Vec::new() };
         let old = std::mem::take(&mut self.src);
-        let Place { view: anchor, back, src: old_src } = match self.restore_at.take() {
+        let Place { view: anchor, history, src: old_src } = match self.restore_at.take() {
             Some(place) => place,
-            None if keep => Place { view: self.anchor(), back: self.back_anchors(), src: old },
-            None => Place { view: None, back: Vec::new(), src: old },
+            None if keep => Place { view: self.anchor(), history: self.history_anchors(), src: old },
+            None => Place { view: None, history: Vec::new(), src: old },
         };
         let (toc, css_width) = self.fit();
         let base = self.base();
@@ -1785,7 +1790,7 @@ impl Viewer {
         let line = position::line_map(&old_src, &self.src);
         let landing = self.land_on.take().and_then(|land| self.land_y(&land)).map_or(0, |y| self.px_of(y));
         self.settle_at(anchor.map(|a| position::Anchor { line: line(a.line), offset: a.offset }), landing);
-        self.restore_back(&back, line);
+        self.restore_history(&history, line);
         if self.app.toc_cols(self.size.cols) != toc {
             self.rerender_keep();
             return;
@@ -1889,13 +1894,13 @@ impl Viewer {
             return false;
         }
         let anchor = self.anchor();
-        let back = self.back_anchors();
+        let history = self.history_anchors();
         let (toc, css_width) = self.fit();
         self.size_engine(css_width);
         self.measure();
         self.stale_hover();
         self.settle_at(anchor, 0);
-        self.restore_back(&back, |l| l);
+        self.restore_history(&history, |l| l);
         if self.app.toc_cols(self.size.cols) != toc {
             self.rerender_keep();
             return true;
@@ -2289,7 +2294,7 @@ impl Viewer {
     fn relayout(&mut self) {
         let scroll_px = self.scroll_px();
         let anchor = self.anchor();
-        let back = self.back_anchors();
+        let history = self.history_anchors();
         // The expanded diagram's box was measured on the old page.
         if self.app.collapse() {
             self.engine.collapse();
@@ -2297,7 +2302,7 @@ impl Viewer {
         self.measure();
         self.stale_hover();
         self.settle_at(anchor, scroll_px);
-        self.restore_back(&back, |l| l);
+        self.restore_history(&history, |l| l);
         self.show();
         trace::mark("late content settled");
     }
@@ -2455,36 +2460,49 @@ impl Viewer {
     /// Shows `bytes`, read from `path`, at the top or at the heading with id `heading`. The file shown before goes on
     /// the Back history.
     fn open(&mut self, path: PathBuf, bytes: Vec<u8>, land: Option<Land>, code: bool) {
-        let place = Place { view: self.anchor(), back: self.back_anchors(), src: self.src.clone() };
-        let mut old = self.replace_app(App::default());
-        // Its timer runs on, so coming back would show it with none.
-        old.clear_notice();
+        self.app.clear_forward();
+        self.future.clear();
+        let visit = self.leave(App::default());
         if self.opened {
-            let visit = Visit { file: std::mem::take(&mut self.file), stdin: self.stdin, code: self.code, name: std::mem::take(&mut self.name), app: old, place };
             self.history.push(visit);
             if self.history.len() > app::HISTORY {
                 self.history.remove(0);
             }
         }
-        self.app.set_back_file(!self.history.is_empty());
+        self.mark_files();
         let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
         self.start_loader(&name);
         self.land_on = land;
         self.switch(path, false, code, name, bytes, None);
     }
 
-    fn back_file(&mut self) {
-        let Some(v) = self.history.pop() else { return };
+    fn leave(&mut self, next: App) -> Visit {
+        let place = Place { view: self.anchor(), history: self.history_anchors(), src: self.src.clone() };
+        let mut app = self.replace_app(next);
+        // Its timer runs on, so coming back would show it with none.
+        app.clear_notice();
+        Visit { file: std::mem::take(&mut self.file), stdin: self.stdin, code: self.code, name: std::mem::take(&mut self.name), app, place }
+    }
+
+    fn step_file(&mut self, forward: bool) {
+        let (visits, list) = if forward { (&mut self.future, "Forward") } else { (&mut self.history, "Back") };
+        let Some(v) = visits.pop() else { return };
         let Ok(bytes) = read_page(&v.file, v.code) else {
-            // Drop it, so the next Backspace reaches the files before it.
-            self.app.set_back_file(!self.history.is_empty());
-            self.notify(&format!("Can't read {}, so it was removed from the Back list", v.name));
+            // Drop it, so the next press reaches the files past it.
+            self.mark_files();
+            self.notify(&format!("Can't read {}, so it was removed from the {list} list", v.name));
             return;
         };
-        self.replace_app(v.app);
-        self.app.set_back_file(!self.history.is_empty());
+        let left = self.leave(v.app);
+        if forward { &mut self.history } else { &mut self.future }.push(left);
+        self.mark_files();
         self.start_loader(&v.name);
         self.switch(v.file, v.stdin, v.code, v.name, bytes, Some(v.place));
+    }
+
+    fn mark_files(&mut self) {
+        self.app.set_back_file(!self.history.is_empty());
+        self.app.set_forward_file(!self.future.is_empty());
     }
 
     /// Puts `next` in place of the page's state, keeping the settings that hold across files. Returns the old state.
