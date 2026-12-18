@@ -18,8 +18,6 @@ Status: ✅ works, ⚠️ works with a limitation, ❌ broken, 🚫 mddog refuse
 | Rex | Beta 0.1.0 (1853) | ✅ | ➖ | ➖ | ➖ |
 | Herdr app | 0.1.20, herdr-core 0.1.23 | ✅ | ➖ | ➖ | ➖ |
 
-tmux 3.8 can't pass images through, so mddog refuses it (🚫). tmux 3.9 built with images is supported.
-
 ## Checks
 
 Run these in each cell, from the repo root. Note anything odd, even if the check passes.
@@ -38,15 +36,7 @@ Run these in each cell, from the repo root. Note anything odd, even if the check
 12. **Quit.** `q`. The shell comes back clean, with no leftover images.
 13. **Panes and tabs** (multiplexer only). Split the pane, switch tabs, and zoom. Images stay in mddog's pane and come back when you return.
 
-In a 🚫 cell, run `mdd README.md`, `mdd`, and `cat README.md | mdd`. Each must print the refusal and exit 1, and leave the shell clean. In tmux, also try `set -g allow-passthrough on`.
-
-The refusal messages:
-
-- tmux without images: "mdd: this tmux can't pass images through. Requires more recent, unreleased tmux changes. Install it with `brew install --HEAD tmux` or build from source with `./configure --enable-images`. Run it in Ghostty, Herdr, iTerm2, Kitty, Konsole, WezTerm, or Rex."
-- zellij: "mdd: mddog doesn't support zellij yet because zellij 0.45 garbles scrolled images (zellij-org/zellij#5573 and #5648). Run mdd outside zellij."
-- Warp: "mdd: Warp doesn't support image cropping, which mddog requires for scrolling. Use Ghostty, Herdr, iTerm2, Kitty, Konsole, WezTerm, or Rex."
-
-In tmux, also check that `tmux display -p '#{pane_title}'` doesn't show `Gi=`.
+In a 🚫 cell, run `mdd README.md`, `mdd`, and `cat README.md | mdd`. Each must print its refusal (`refusal()` in `src/viewer/view.rs`), exit 1, and leave the shell clean. In tmux, `set -g allow-passthrough on` must change nothing, and `tmux display -p '#{pane_title}'` must not show `Gi=`.
 
 ## Results
 
@@ -54,31 +44,26 @@ In tmux, also check that `tmux display -p '#{pane_title}'` doesn't show `Gi=`.
 
 - Alone: all 12 checks pass. README paints in about 0.3 s, and `G` settles in about 0.5 s.
 - Herdr TUI: all 13 checks pass. README paints in steps: the large image is cut off at 0.5 s and complete by 1.2 s. A tab switch repaints in under 0.4 s.
-- tmux and zellij: refuse as expected. `allow-passthrough` doesn't change anything.
 
 ### kitty
 
 - Alone: all 12 checks pass. README paints in about 0.4 s, and `G` settles in about 0.4 s. `Backspace` after a local link returns a frame identical to the one before the click.
 - Herdr TUI: all 13 checks pass. README is complete by 1 s, and `G` settles in about 0.2 s.
-- tmux and zellij: refuse as expected.
 
 ### WezTerm
 
 - Alone: ⚠️ `Cmd-c` empties the clipboard. WezTerm's default `Cmd-c` binding takes the key and copies its own empty selection, so it overwrites what mddog copied on release. The README's fix (`enable_kitty_keyboard = true`, and remove the `Cmd-c` binding) wasn't tested. Everything else passes, and `G` settles in about 1 s.
 - Herdr TUI: ⚠️ the same `Cmd-c` problem. Scrolling is clean, `G` settles in about 0.5 s, and one wheel step fills within 0.2 s.
-- tmux and zellij: refuse as expected. WezTerm no longer crashes, because mddog refuses zellij before it draws.
 
 ### iTerm2
 
 - Alone: ⚠️ `Cmd-c` doesn't reach mddog, as the README says, so it copies nothing. Drag with `copy_on_select = true` works. The rest passes, `G` settles in under 0.5 s, and `t` then Esc, `t` twice, and a resize don't leave anything behind. Synthetic wheel events reach iTerm2, and scrolling with them is clean.
 - Herdr TUI: ⚠️ slow, and `Cmd-c` shows iTerm2's "mouse reporting has prevented making a selection" banner, which stays up. README takes about 3.5 s to paint, `G` takes 1.5 to 2 s, and returning from a local link takes 3.5 to 5.5 s. This is the Herdr TUI sending iTerm2 every image as inline base64 ([herdr#5512](https://github.com/herdrdev/herdr/issues/5512)). Panes, tabs, and zoom work.
-- tmux and zellij: refuse as expected.
 
 ### Warp
 
 - Alone: refuses as expected. No onboarding or sign-in was needed.
 - Herdr TUI: ❌ the Herdr TUI hides Warp's name, so mddog runs, and scrolling is broken. `j`, `Space`, and the wheel change the percent but not the picture. `G` draws the end of the file squashed into the top third, with "The fixture ends here." three times. The page is also stretched sideways from the first paint, and a pane split lays it out squashed. The file list, overlays, `q`, and pane zoom work. The other checks weren't run after scrolling failed.
-- tmux and zellij: refuse as expected.
 
 ### Rex
 
@@ -127,6 +112,7 @@ Not checked on Linux: a physical HiDPI screen with fractional scaling (Xvfb can'
 ## Known causes
 
 - zellij 0.45 re-encodes kitty images itself. It caches crops by cell size only, so different crops collide ([zellij#5573](https://github.com/zellij-org/zellij/issues/5573), fixed on main by [#5623](https://github.com/zellij-org/zellij/pull/5623), unreleased), and it leaves the old copy on screen when it replaces one ([#5648](https://github.com/zellij-org/zellij/pull/5648), open). Before mddog refused zellij, this garbled every terminal and crashed WezTerm ("Failed to allocate ~11M quads").
+- tmux 3.8 can't pass images through. Only tmux's unreleased main branch, built with images, can.
 - Warp ignores the source rectangle on a kitty `a=p` placement, so it draws the whole tile and never moves it. mddog scrolls by cropping tiles, so the page can't scroll there.
 - The Herdr TUI sends images to the outer terminal as temp files only for Ghostty. Every other terminal gets inline base64, about 11 MB per tile, which iTerm2 takes about 700 ms to decode ([herdr#5512](https://github.com/herdrdev/herdr/issues/5512)).
 
