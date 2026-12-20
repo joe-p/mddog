@@ -214,7 +214,6 @@ pub struct App {
     pinned: Option<usize>,
     prefix: Option<char>,
     numkey: Option<(char, usize)>,
-    reverse: bool,
     pub keys: Keymap,
 }
 
@@ -376,7 +375,6 @@ impl App {
 
     fn reset_nav(&mut self) {
         self.numkey = None;
-        self.reverse = false;
         self.pinned = None;
     }
 
@@ -717,12 +715,12 @@ impl App {
         if self.themes.is_some() {
             let two = self.keys.two(held, key);
             return match key {
-                Key::Char('j') | Key::Down if two.is_none() => self.theme_step(true),
-                Key::Char('k') | Key::Up if two.is_none() => self.theme_step(false),
                 Key::Char(' ') if two.is_none() => self.theme_preview(),
                 Key::Enter => vec![Action::PickTheme],
                 Key::Esc => vec![Action::CloseThemes],
                 _ => match self.look(key, held) {
+                    Look::Cmd(Cmd::LineDown) => self.theme_step(true),
+                    Look::Cmd(Cmd::LineUp) => self.theme_step(false),
                     Look::Cmd(Cmd::ThemePicker) => vec![Action::CloseThemes],
                     Look::Cmd(Cmd::ToggleToc) if !self.entries.is_empty() => {
                         self.toc_visible = false;
@@ -775,7 +773,6 @@ impl App {
             Cmd::Find => {
                 self.prompt = Some(String::new());
                 self.numkey = None;
-                self.reverse = false;
                 vec![Action::Status]
             }
             Cmd::NextMatch => self.next(),
@@ -830,10 +827,6 @@ impl App {
             }
             Key::Ctrl('c') => vec![Action::Quit],
             Key::Ctrl('z') => vec![Action::Suspend],
-            Key::Char('0') => {
-                self.reverse = !self.reverse;
-                vec![]
-            }
             Key::Char(c @ '1'..='9') => self.digit(c),
             _ => vec![],
         }
@@ -862,17 +855,8 @@ impl App {
             return vec![];
         }
         let pos = match self.numkey {
-            Some((last, p)) if last == c => {
-                if self.reverse {
-                    (p + g.len() - 1) % g.len()
-                } else {
-                    (p + 1) % g.len()
-                }
-            }
-            _ => {
-                self.reverse = false;
-                0
-            }
+            Some((last, p)) if last == c => (p + 1) % g.len(),
+            _ => 0,
         };
         let mut pos = pos;
         if self.numkey.is_some_and(|(last, _)| last == c) {
@@ -880,14 +864,12 @@ impl App {
                 if self.entries[g[pos]].row.min(self.max_scroll()) != self.scroll {
                     break;
                 }
-                pos = if self.reverse { (pos + g.len() - 1) % g.len() } else { (pos + 1) % g.len() };
+                pos = (pos + 1) % g.len();
             }
         }
         let entry = g[pos];
-        let reverse = self.reverse;
         let mut a = self.jump(self.entries[entry].row);
         self.numkey = Some((c, pos));
-        self.reverse = reverse;
         self.pinned = Some(entry);
         self.follow_toc();
         a.push(Action::Status);
@@ -1342,13 +1324,15 @@ mod tests {
 
     #[test]
     fn sequence_commands_leave_the_theme_list_and_bound_letters_do_not() {
-        let list = || Some(super::super::themes::List::new(vec!["github-dark".into()], 0, 10));
+        let list = || Some(super::super::themes::List::new(vec!["follow".into(), "github-dark".into()], 0, 10));
         let mut a = remapped(&[("file_picker", &["pp"])]);
         a.themes = list();
         assert_eq!(keys(&mut a, &[Key::Char('p'), Key::Char('p')]), vec![Action::DropThemes, Action::Browse]);
-        let mut a = remapped(&[("file_picker", &["j"])]);
+        let mut a = remapped(&[("line_down", &["x"]), ("line_up", &["y"]), ("file_picker", &["j"])]);
         a.themes = list();
-        assert!(!a.handle(Key::Char('j')).contains(&Action::DropThemes));
+        assert_eq!(a.handle(Key::Char('x')), vec![Action::Status]);
+        assert_eq!(a.handle(Key::Char('y')), vec![Action::Status]);
+        assert_eq!(a.handle(Key::Char('j')), vec![Action::DropThemes, Action::Browse]);
     }
 
     #[test]
@@ -1606,8 +1590,8 @@ mod tests {
         a.handle(Key::Char('/'));
         assert_eq!(a.prompt.as_deref(), Some(""));
         let mut a = app(100, 20);
-        a.handle(Key::Ctrl('f'));
-        assert_eq!(a.prompt.as_deref(), Some(""));
+        assert_eq!(a.handle(Key::Ctrl('f')), vec![Action::Glide]);
+        assert_eq!(a.prompt, None);
     }
 
     #[test]
@@ -1970,18 +1954,6 @@ mod tests {
     }
 
     #[test]
-    fn t05_zero_reverse() {
-        let mut a = app(200, 20);
-        a.set_headings(&[h(2, "A", 10), h(3, "a1", 20), h(3, "a2", 30), h(2, "B", 40)]);
-        a.handle(Key::Char('1'));
-        a.handle(Key::Char('0'));
-        a.handle(Key::Char('1'));
-        assert_eq!(a.scroll, 30);
-        a.handle(Key::Char('1'));
-        assert_eq!(a.scroll, 20);
-    }
-
-    #[test]
     fn t06_shift_j_k() {
         let mut a = app(200, 20);
         a.set_headings(&[h(2, "A", 10), h(3, "a1", 20), h(2, "B", 40), h(2, "C", 60)]);
@@ -2006,8 +1978,9 @@ mod tests {
     }
 
     #[test]
-    fn t07_shift_d_u() {
-        let mut a = app(200, 20);
+    fn t07_toc_down_up() {
+        let mut a = remapped(&[("toc_down", &["D"]), ("toc_up", &["U"])]);
+        a.doc_rows = 200;
         a.toc_list_height = 4;
         a.set_headings(&(0..10).map(|i| h(2, "x", i * 10)).collect::<Vec<_>>());
         a.toc_visible = true;
@@ -2427,9 +2400,9 @@ mod tests {
     #[test]
     fn toc_thumb_follows_every_way_the_list_moves() {
         let mut a = long_toc(40, 10);
-        a.handle(Key::Char('D'));
+        a.run(Cmd::TocDown);
         assert_eq!(a.toc_thumb(), Some((1, 3)));
-        a.handle(Key::Char('U'));
+        a.run(Cmd::TocUp);
         assert_eq!(a.toc_thumb(), Some((0, 3)));
         a.handle(Key::Char('G'));
         assert_eq!(a.toc_thumb(), Some((7, 3)));
@@ -2605,7 +2578,7 @@ mod tests {
 
     fn fingerprint(a: &App) -> String {
         format!(
-            "{} {} {} {} {} {:?} {} {} {} {:?} {:?} {} {:?} {} {}",
+            "{} {} {} {} {} {:?} {} {} {} {:?} {:?} {:?} {} {}",
             a.scroll,
             a.wrap,
             a.gutter,
@@ -2617,7 +2590,6 @@ mod tests {
             a.current,
             a.prefix,
             a.numkey,
-            a.reverse,
             a.pinned,
             a.back.len(),
             a.forward.len()

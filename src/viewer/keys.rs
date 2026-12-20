@@ -47,7 +47,7 @@ const ALL: &[(Cmd, &str, &[&str])] = &[
     (Cmd::LineUp, "line_up", &["↑", "k", "Ctrl-y"]),
     (Cmd::HalfDown, "half_down", &["d", "Ctrl-d"]),
     (Cmd::HalfUp, "half_up", &["u", "Ctrl-u"]),
-    (Cmd::ScreenDown, "screen_down", &["Space", "PgDn"]),
+    (Cmd::ScreenDown, "screen_down", &["Space", "PgDn", "Ctrl-f"]),
     (Cmd::ScreenUp, "screen_up", &["PgUp", "Ctrl-b"]),
     (Cmd::Top, "top", &["gg", "Home"]),
     (Cmd::Bottom, "bottom", &["G", "End"]),
@@ -55,14 +55,14 @@ const ALL: &[(Cmd, &str, &[&str])] = &[
     (Cmd::ScrollRight, "scroll_right", &["→", "l"]),
     (Cmd::Back, "back", &["Backspace", "Ctrl-o"]),
     (Cmd::Forward, "forward", &["Tab"]),
-    (Cmd::Find, "find", &["/", "Ctrl-f"]),
+    (Cmd::Find, "find", &["/"]),
     (Cmd::NextMatch, "next_match", &["n"]),
     (Cmd::PrevMatch, "prev_match", &["N"]),
     (Cmd::ToggleToc, "toggle_toc", &["t", "Ctrl-t"]),
     (Cmd::NextSection, "next_section", &["J", "]]"]),
     (Cmd::PrevSection, "prev_section", &["K", "[["]),
-    (Cmd::TocDown, "toc_down", &["D"]),
-    (Cmd::TocUp, "toc_up", &["U"]),
+    (Cmd::TocDown, "toc_down", &[]),
+    (Cmd::TocUp, "toc_up", &[]),
     (Cmd::FilePicker, "file_picker", &["Ctrl-p"]),
     (Cmd::Edit, "edit", &["e"]),
     (Cmd::CopySource, "copy_source", &["c"]),
@@ -350,7 +350,6 @@ pub const SECTIONS: &[Section] = &[
         rows: &[
             cmd(Cmd::ToggleToc, &[], "Show or hide the table of contents"),
             row(&["1-9"], "Jump to section N, again for subsections"),
-            row(&["0"], "Make the next digit step backwards"),
             cmd(Cmd::NextSection, &[], "Next section"),
             cmd(Cmd::PrevSection, &[], "Previous section"),
             cmd(Cmd::TocDown, &[], "Scroll the list down"),
@@ -451,7 +450,7 @@ mod tests {
         let (map, unknown, notes) = build(&[("screen_up", &["b"])]);
         assert_eq!(map.names(Cmd::ScreenUp), ["b"]);
         assert_eq!(map.key(Key::PageUp), None);
-        assert_eq!(map.names(Cmd::ScreenDown), ["Space", "PgDn"]);
+        assert_eq!(map.names(Cmd::ScreenDown), ["Space", "PgDn", "Ctrl-f"]);
         assert!(unknown.is_empty() && notes.is_empty());
     }
 

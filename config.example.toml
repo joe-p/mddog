@@ -84,7 +84,7 @@ show_by_default = true
 # Ctrl-c and Ctrl-z can't be moved, and Ctrl-c quits from the page and from help.
 # Enter, Esc, the digits, the mouse, and the file list keep their own keys, and so do the
 # find prompt (Ctrl-u clears it, Ctrl-w deletes a word), the link labels, and the theme list
-# (j, k, Up, and Down step, Space previews, Enter saves, Esc cancels).
+# (the line_down and line_up keys step, Space previews, Enter saves, Esc cancels).
 # Commands: line_down, line_up, half_down, half_up, screen_down, screen_up, top, bottom,
 # scroll_left, scroll_right, back, forward, find, next_match, prev_match, toggle_toc, next_section,
 # prev_section, toc_down, toc_up, file_picker, edit, copy_source, link_labels, toggle_wrap, toggle_gutter,
