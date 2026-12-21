@@ -41,7 +41,7 @@ The pty tests need a `/dev/shm` bigger than Docker's 64 MB default, so pass `--s
 - `tests/math.rs` renders each `fixtures/math/` file's `Doc` into one line per block that holds math or a `$`: inline math as `⟨...⟩`, display math as `⟦...⟧`, and code spans in backticks. It must match `tests/math.golden` exactly. `UPDATE_GOLDEN=1 cargo test --test math` rewrites it. `fixtures/math/SOURCES.md` lists where each fixture came from.
 - A unit test in `src/render/highlight/textmate.rs` checks TextMate output against `tests/textmate.golden`. `UPDATE_GOLDEN=1 cargo test` rewrites it.
 - Every test that launches `mdd` sets `MDDOG_CACHE_DIR` to `$TMPDIR/mddog-test-cache`, so `./check.sh` leaves the real cache (`~/Library/Caches/mddog/` on macOS, `~/.cache/mddog/` on Linux) alone. Unit tests of `remote` pass no disk folder to `fetch_in`, so they skip the disk cache.
-- The pty tests in `tests/help.rs` that click at a cell and expect a given word or button set `MDDOG_SCALE=2`, since CI runners have a 1x screen or a small cell height. The others run at the screen's own scale, since a forced 2x on a 1x screen changes how tiles line up.
+- The pty tests in `tests/help.rs` that click at a cell and expect a given word or button set `MDDOG_DISPLAY_SCALE=2`, since CI runners have a 1x screen or a small cell height. The others run at the screen's own scale, since a forced 2x on a 1x screen changes how tiles line up.
 
 ## Reference tools
 
@@ -65,7 +65,8 @@ The pty tests need a `/dev/shm` bigger than Docker's 64 MB default, so pass `--s
 | Variable | Read by | Effect |
 |---|---|---|
 | `MDDOG_TRACE=FILE` | `mdd` | Log keys, renders, scrolling (with each drawn pixel offset and frame time), placed images, cell geometry, and the page height after each measure |
-| `MDDOG_SCALE` | `mdd` | Pixels per CSS pixel in place of the screen's, so pty tests click the same page points on a 1x CI runner. For tests |
+| `MDDOG_DISPLAY_SCALE` | `mdd` | Pixels per CSS pixel in place of the screen's, so pty tests click the same page points on a 1x CI runner. For tests |
+| `MDDOG_SCALE` | `mdd` | The reader's zoom factor, on top of the screen's scale. Documented for users in `config.mdx` |
 | `MDDOG_DUMP_VIEW=FILE` | `mdd` | With `MDDOG_TRACE`, write a PNG of the viewport after each frame |
 | `MDDOG_DUMP_TILES=DIR` | `mdd` | Write each tile as it is sent |
 | `MDDOG_DEBUG` | `mdd` | Print timing marks to stderr |

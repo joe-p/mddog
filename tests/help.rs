@@ -136,6 +136,8 @@ fn start_sized(exe: &std::path::Path, args: &[&str], dir: Option<&std::path::Pat
         .env_remove("HC_TERMINAL_ID")
         // iTerm2 sets it, and behind an unknown XTVERSION answer it names the terminal that opens links.
         .env_remove("LC_TERMINAL")
+        .env_remove("MDDOG_SCALE")
+        .env_remove("MDDOG_DISPLAY_SCALE")
         .envs(env.iter().copied())
         .stdin(Stdio::from(slave.try_clone().unwrap()))
         .stdout(Stdio::from(slave.try_clone().unwrap()))
@@ -563,7 +565,7 @@ fn the_page_zooms_with_the_terminal_font() {
     let trace = dir.join("trace.log");
     let tiles = dir.join("tiles");
     std::fs::create_dir_all(&tiles).unwrap();
-    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("MDDOG_SCALE", "2"), ("MDDOG_DUMP_TILES", tiles.to_str().unwrap()), ("XDG_CONFIG_HOME", dir.to_str().unwrap())];
+    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("MDDOG_DISPLAY_SCALE", "2"), ("MDDOG_DUMP_TILES", tiles.to_str().unwrap()), ("XDG_CONFIG_HOME", dir.to_str().unwrap())];
     let Viewer { mut child, mut tty, out } = open(GFM, 100, &env);
     wait_for(&out, 0, b"a=p,");
     let start = page_after(&trace, "terminal probed");
@@ -597,6 +599,20 @@ fn the_page_zooms_with_the_terminal_font() {
     assert_eq!(zoomed_top, top, "the zoom moved the view to other content");
     assert_eq!(back, start, "the page did not come back to its startup size");
     assert!(!widths.is_empty() && widths.iter().all(|&w| w == 100 * 18), "tiles are not the pane's width: {widths:?}");
+}
+
+#[test]
+fn mddog_scale_zooms_the_page_on_top_of_the_display_s_scale() {
+    let dir = scratch("user-zoom");
+    let trace = dir.join("trace.log");
+    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("MDDOG_DISPLAY_SCALE", "2"), ("MDDOG_SCALE", "1.5"), ("XDG_CONFIG_HOME", dir.to_str().unwrap())];
+    let Viewer { mut child, mut tty, out } = open(GFM, 100, &env);
+    wait_for(&out, 0, b"a=p,");
+    let start = page_after(&trace, "terminal probed");
+    tty.write_all(b"q").unwrap();
+    let _ = exits_within(&mut child, LIMIT);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(start, (3.0, 600.0), "the page is not 1.5 times the display's scale");
 }
 
 #[test]
@@ -663,7 +679,7 @@ fn no_tiles_go_to_a_rex_pane_before_it_has_a_real_size() {
     // size flashes too big before it is drawn again.
     let dir = scratch("rex-unsized");
     let trace = dir.join("trace.log");
-    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("MDDOG_SCALE", "2"), ("XDG_CONFIG_HOME", dir.to_str().unwrap()), ("TERM_PROGRAM", "rex")];
+    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("MDDOG_DISPLAY_SCALE", "2"), ("XDG_CONFIG_HOME", dir.to_str().unwrap()), ("TERM_PROGRAM", "rex")];
     let size = libc::winsize { ws_row: 24, ws_col: 80, ws_xpixel: 640, ws_ypixel: 384 };
     let Viewer { mut child, tty, out } = start_sized(env!("CARGO_BIN_EXE_mdd").as_ref(), &[GFM], None, size, probe_reply((8, 16)), &env, false);
     wait_trace(&trace, "terminal probed");
@@ -682,7 +698,7 @@ fn a_rex_placeholder_size_at_launch_is_no_font_zoom() {
     // The real cells that come then are the pane's size, not a font zoom.
     let dir = scratch("rex-placeholder");
     let trace = dir.join("trace.log");
-    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("MDDOG_SCALE", "2"), ("XDG_CONFIG_HOME", dir.to_str().unwrap()), ("TERM_PROGRAM", "rex")];
+    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("MDDOG_DISPLAY_SCALE", "2"), ("XDG_CONFIG_HOME", dir.to_str().unwrap()), ("TERM_PROGRAM", "rex")];
     let size = libc::winsize { ws_row: 24, ws_col: 80, ws_xpixel: 640, ws_ypixel: 384 };
     let Viewer { mut child, tty, out } = start_sized(env!("CARGO_BIN_EXE_mdd").as_ref(), &[GFM], None, size, probe_reply((8, 16)), &env, false);
     wait_trace(&trace, "size read");
@@ -700,7 +716,7 @@ fn a_rex_placeholder_size_at_launch_is_no_font_zoom() {
 fn a_rex_size_forced_before_launch_is_no_font_zoom() {
     let dir = scratch("rex-forced");
     let trace = dir.join("trace.log");
-    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("MDDOG_SCALE", "2"), ("XDG_CONFIG_HOME", dir.to_str().unwrap()), ("TERM_PROGRAM", "rex")];
+    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("MDDOG_DISPLAY_SCALE", "2"), ("XDG_CONFIG_HOME", dir.to_str().unwrap()), ("TERM_PROGRAM", "rex")];
     let size = libc::winsize { ws_row: 40, ws_col: 140, ws_xpixel: 140 * 8, ws_ypixel: 40 * 16 };
     let Viewer { mut child, tty, out } = start_sized(env!("CARGO_BIN_EXE_mdd").as_ref(), &[GFM], None, size, probe_reply((8, 16)), &env, false);
     let drawn = wait_for(&out, 0, b"a=p,");
@@ -719,7 +735,7 @@ fn a_pane_without_pixels_at_launch_is_no_font_zoom() {
     // shows it. The real cells that come then are the pane's size, not a font zoom.
     let dir = scratch("unsized");
     let trace = dir.join("trace.log");
-    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("MDDOG_SCALE", "2"), ("XDG_CONFIG_HOME", dir.to_str().unwrap())];
+    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("MDDOG_DISPLAY_SCALE", "2"), ("XDG_CONFIG_HOME", dir.to_str().unwrap())];
     let Viewer { mut child, tty, out } = start_replying(env!("CARGO_BIN_EXE_mdd").as_ref(), &[GFM], None, 80, (0, 0), probe_reply((8, 16)), &env, false);
     wait_for(&out, 0, b"a=p,");
     let sent = out.lock().unwrap().len();
@@ -736,7 +752,7 @@ fn a_pane_without_pixels_at_launch_is_no_font_zoom() {
 fn the_file_list_from_the_theme_list_gives_the_page_back_its_width() {
     let dir = scratch("theme-list-file-list");
     let trace = dir.join("trace.log");
-    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("MDDOG_SCALE", "2"), ("XDG_CONFIG_HOME", dir.to_str().unwrap())];
+    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("MDDOG_DISPLAY_SCALE", "2"), ("XDG_CONFIG_HOME", dir.to_str().unwrap())];
     let Viewer { mut child, mut tty, out } = open(GFM, 100, &env);
     wait_for(&out, 0, b"a=p,");
     let full = page_after(&trace, "terminal probed");
@@ -761,7 +777,7 @@ fn a_theme_preview_paints_the_cells_in_the_new_background() {
     let dir = scratch("theme-preview-clear");
     std::fs::write(dir.join("mddog/config.toml"), "theme = \"github-light\"\n").unwrap();
     let trace = dir.join("trace.log");
-    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("MDDOG_SCALE", "2"), ("XDG_CONFIG_HOME", dir.to_str().unwrap())];
+    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("MDDOG_DISPLAY_SCALE", "2"), ("XDG_CONFIG_HOME", dir.to_str().unwrap())];
     let Viewer { mut child, mut tty, out } = open(GFM, 100, &env);
     wait_for(&out, 0, b"a=p,");
     tty.write_all(b"T").unwrap();
@@ -784,7 +800,7 @@ fn reload_with(name: &str, reload: impl FnOnce(&Viewer), new_css: &str) -> (Vec<
     std::fs::write(dir.join("mddog/config.toml"), "theme = \"mine.css\"\n").unwrap();
     let css = dir.join("mddog/mine.css");
     std::fs::write(&css, ":root{color-scheme:dark;--mddog-bg:#101010}").unwrap();
-    let env = [("MDDOG_SCALE", "2"), ("XDG_CONFIG_HOME", dir.to_str().unwrap())];
+    let env = [("MDDOG_DISPLAY_SCALE", "2"), ("XDG_CONFIG_HOME", dir.to_str().unwrap())];
     let v = open(GFM, 100, &env);
     wait_for(&v.out, 0, b"a=p,");
     let before = quiet(&v.out);
@@ -1781,7 +1797,7 @@ fn a_list_at_startup_takes_the_real_display_scale() {
     std::fs::write(dir.join("a.md"), "# A title\n").unwrap();
     let trace = dir.join("trace.log");
     // A 1x display: the engine starts from a 2x guess, which the list must replace before it draws a preview.
-    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("MDDOG_SCALE", "1")];
+    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("MDDOG_DISPLAY_SCALE", "1")];
     let Viewer { mut child, mut tty, out } = start(&[], Some(&dir), 80, &env, false);
     wait_for(&out, 0, b"A title");
     wait_trace(&trace, "scale guess was wrong");
@@ -1865,7 +1881,7 @@ fn a_late_cell_answer_over_a_slow_link_sets_the_remote_scale() {
 fn a_pinned_scale_keeps_no_zoom_from_a_forced_rex_size() {
     let dir = scratch("rex-forced-pin");
     let trace = dir.join("trace.log");
-    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("MDDOG_SCALE", "2"), ("XDG_CONFIG_HOME", dir.to_str().unwrap()), ("TERM_PROGRAM", "rex")];
+    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("MDDOG_DISPLAY_SCALE", "2"), ("XDG_CONFIG_HOME", dir.to_str().unwrap()), ("TERM_PROGRAM", "rex")];
     let size = libc::winsize { ws_row: 40, ws_col: 140, ws_xpixel: 140 * 8, ws_ypixel: 40 * 16 };
     let Viewer { mut child, tty, out } = start_sized(env!("CARGO_BIN_EXE_mdd").as_ref(), &[GFM], None, size, probe_reply((8, 16)), &env, false);
     wait_for(&out, 0, b"a=p,");
@@ -2182,7 +2198,7 @@ fn tiles_line_up_at_an_odd_cell_height() {
 }
 
 /// A click names a terminal cell, which lands on a Retina page point only at scale 2; a CI runner's screen is 1x.
-const RETINA: (&str, &str) = ("MDDOG_SCALE", "2");
+const RETINA: (&str, &str) = ("MDDOG_DISPLAY_SCALE", "2");
 
 /// Sends `mouse` with `copy_on_select` set to `on`, and waits for a copy when `copies` says one should come. Returns
 /// the text of each OSC 52 copy the viewer wrote, and what it sent to a stand-in copy command.
@@ -2314,7 +2330,7 @@ fn the_status_row_shows_the_hovered_link_url() {
     let file = dir.join("a.md");
     let words = "loremipsumdolorsitamet consecteturadipiscingelit ".repeat(200);
     std::fs::write(&file, format!("[{words}](https://example.com/hovered)\n")).unwrap();
-    let Viewer { mut child, mut tty, out } = open(file.to_str().unwrap(), 80, &[("MDDOG_SCALE", "2")]);
+    let Viewer { mut child, mut tty, out } = open(file.to_str().unwrap(), 80, &[("MDDOG_DISPLAY_SCALE", "2")]);
     let drawn = wait_for(&out, 0, b"a=p,");
     tty.write_all(b"\x1b[<35;40;4M").unwrap();
     let hand = wait_for(&out, drawn, b"\x1b]22;pointer\x1b\\");
@@ -3024,7 +3040,7 @@ fn a_wide_table_scrolled_sideways_writes_no_links_until_it_rests() {
     let table = row(&|i| format!(" a heading wide enough to scroll {i} ")) + &row(&|_| " --- ".into()) + &row(&|i| format!(" [link {i}](https://wide.example/{i}) "));
     let a = dir.join("a.md");
     std::fs::write(&a, table).unwrap();
-    let Viewer { mut child, mut tty, out } = open(a.to_str().unwrap(), 80, &[("XDG_CONFIG_HOME", dir.to_str().unwrap()), ("MDDOG_SCALE", "1")]);
+    let Viewer { mut child, mut tty, out } = open(a.to_str().unwrap(), 80, &[("XDG_CONFIG_HOME", dir.to_str().unwrap()), ("MDDOG_DISPLAY_SCALE", "1")]);
     wait_for(&out, 0, b";https://wide.example/0\x1b\\");
     let from = quiet(&out);
     tty.write_all(b"llll").unwrap();

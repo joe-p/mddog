@@ -497,7 +497,7 @@ fn start(file: PathBuf, stdin: bool, list: Option<PathBuf>) -> i32 {
         screen::set_probed_cell(h);
     }
     let first_scale = if cfg!(target_os = "macos") { screen::SCALE_GUESS } else { screen::display_scale() };
-    let engine = Engine::new(800.0, first_scale, config::font_smoothing());
+    let engine = Engine::new(800.0, first_scale * screen::zoom(), config::font_smoothing());
     engine.set_gutter(config::get().line_numbers);
     trace::mark("engine created");
     engine.set_display_p3(probe.display_p3());
@@ -528,8 +528,8 @@ fn start(file: PathBuf, stdin: bool, list: Option<PathBuf>) -> i32 {
     }
     let size = tty.size();
     trace::mark("size read");
-    let display = engine.scale.get();
-    let scale = display;
+    let display = first_scale;
+    let scale = engine.scale.get();
     let (cell_w, cell_h) = probe.cell_px(size, display);
     if let Some(l) = &loader {
         l.tune(scale, (cell_w, cell_h), size, shown);
@@ -1864,7 +1864,7 @@ impl Viewer {
         }
         (self.cell_w, self.cell_h) = live_cell_px(self.live_cell, self.size).unwrap_or_else(|| self.probe.cell_px(self.size, self.display));
         let base = self.probe.cell_px(self.start, self.display).1;
-        self.scale = page_scale(self.display, self.cell_h, base);
+        self.scale = page_scale(self.display, self.cell_h, base) * screen::zoom();
         if trace::enabled() {
             let s = self.size;
             trace::mark(&format!("size {}x{} cells, {}x{} px, cell {}x{} px, probe cell {:?}, scale {}", s.cols, s.rows, s.xpix, s.ypix, self.cell_w, self.cell_h, self.probe.cell, self.scale));

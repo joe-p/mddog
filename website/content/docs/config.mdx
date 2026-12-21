@@ -267,6 +267,14 @@ When writing custom keys, note that letters are case-sensitive, so `b` and `B` a
 | `preview_screen_down` | `Ctrl-f` |
 | `preview_screen_up` | `Ctrl-b` |
 
+## Page size
+
+The page follows your terminal's font size, so Cmd-plus and Cmd-minus make it bigger and smaller. To draw it bigger or smaller at every font size, set `MDDOG_SCALE` to a zoom factor. It can be from 0.25 to 4. For example, `MDDOG_SCALE=1.25` draws the page 25% bigger:
+
+```sh
+export MDDOG_SCALE=1.25
+```
+
 ## Font smoothing
 
 On macOS, mddog smooths text when the system setting does. On Linux, it always smooths text. Smoothing makes text look better on some displays and blurry on others.
@@ -282,3 +290,12 @@ To turn it back on:
 ```sh
 defaults delete -g AppleFontSmoothing
 ```
+
+## Environment variables
+
+| Variable | Effect |
+|---|---|
+| `MDDOG_SCALE` | Zooms the page by this factor. See [Page size](#page-size) |
+| `EDITOR` | The editor `e` opens. See [Reload and edit](/docs/reload-and-edit) |
+| `XDG_CONFIG_HOME` | Where the config folder goes: `$XDG_CONFIG_HOME/mddog` instead of `~/.config/mddog` |
+| `XDG_CACHE_HOME` | Where web images are cached on Linux: `$XDG_CACHE_HOME/mddog` instead of `~/.cache/mddog` |

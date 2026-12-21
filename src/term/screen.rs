@@ -9,8 +9,8 @@ static SCALE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0
 
 /// The backing scale of the screen the terminal is on, from CoreGraphics. It needs a window-server
 /// connection, about 25 ms, so the viewer starts it on a thread at launch and lays out at `SCALE_GUESS`
-/// meanwhile. Unlike `NSScreen`, it runs off the main thread and starts no AppKit. `MDDOG_SCALE` overrides it, so
-/// tests that click at terminal cells hit the same page points on a 1x CI runner as on a Retina Mac.
+/// meanwhile. Unlike `NSScreen`, it runs off the main thread and starts no AppKit. `MDDOG_DISPLAY_SCALE` overrides
+/// it, so tests that click at terminal cells hit the same page points on a 1x CI runner as on a Retina Mac.
 pub fn display_scale() -> f64 {
     use std::sync::atomic::Ordering::Relaxed;
     let cached = f64::from_bits(SCALE.load(Relaxed));
@@ -24,7 +24,19 @@ pub fn display_scale() -> f64 {
 }
 
 fn pinned() -> Option<f64> {
-    std::env::var("MDDOG_SCALE").ok().and_then(|s| s.parse().ok()).filter(|&s: &f64| s > 0.0)
+    positive(std::env::var("MDDOG_DISPLAY_SCALE").ok().as_deref())
+}
+
+pub fn zoom() -> f64 {
+    zoom_of(std::env::var("MDDOG_SCALE").ok().as_deref())
+}
+
+fn zoom_of(v: Option<&str>) -> f64 {
+    positive(v).map_or(1.0, |z| z.clamp(0.25, 4.0))
+}
+
+fn positive(v: Option<&str>) -> Option<f64> {
+    v.and_then(|s| s.trim().parse().ok()).filter(|&s: &f64| s.is_finite() && s > 0.0)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -130,6 +142,30 @@ fn front_window_center() -> Option<core_graphics::geometry::CGPoint> {
         let b = dict(&*w.find(CFString::new("kCGWindowBounds"))?)?;
         Some(core_graphics::geometry::CGPoint::new(num(&b, "X")? + num(&b, "Width")? / 2.0, num(&b, "Y")? + num(&b, "Height")? / 2.0))
     })
+}
+
+#[cfg(test)]
+mod zoom_tests {
+    use super::*;
+
+    #[test]
+    fn a_zoom_is_a_positive_number() {
+        assert_eq!(positive(Some("1.25")), Some(1.25));
+        assert_eq!(positive(Some(" 2 ")), Some(2.0));
+        for bad in ["0", "-1", "big", "", "inf", "NaN"] {
+            assert_eq!(positive(Some(bad)), None, "{bad}");
+        }
+        assert_eq!(positive(None), None);
+    }
+
+    #[test]
+    fn a_zoom_stays_within_a_quarter_and_four_times() {
+        assert_eq!(zoom_of(None), 1.0);
+        assert_eq!(zoom_of(Some("1.25")), 1.25);
+        assert_eq!(zoom_of(Some("1e308")), 4.0);
+        assert_eq!(zoom_of(Some("0.01")), 0.25);
+        assert_eq!(zoom_of(Some("-2")), 1.0);
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]
