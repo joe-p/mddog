@@ -120,6 +120,7 @@ fn tex_commands_from_the_fixtures_draw() {
     assert!(v.iter().any(|i| matches!(i, MItem::Rule { .. })));
     assert_eq!(texts(&v), ["1", "3"]);
     assert_eq!(texts(&items(r"a \not\in B")), ["a", "∉", "B"]);
+    assert_eq!(texts(&items(r"n \nmid (p - 1)")), ["n", "∤", "(", "p", "−", "1", ")"]);
     assert_eq!(texts(&items(r"a \equiv 0 \pmod p")), ["a", "≡", "0", "(", "mod", "p", ")"]);
     assert_eq!(texts(&items(r"a \equiv 0 \pmod{pq}")), ["a", "≡", "0", "(", "mod", "p", "q", ")"]);
     assert_eq!(texts(&items(r"a \bmod b")), ["a", "mod", "b"]);

@@ -231,6 +231,7 @@ fn symbol(n: &str) -> Option<(&'static str, AtomClass)> {
         "rceil" => ("⌉", AtomClass::Close),
         "vert" => ("|", AtomClass::Ord),
         "mid" => ("|", AtomClass::Rel),
+        "nmid" => ("∤", AtomClass::Rel),
         "Vert" | "lVert" | "rVert" => ("‖", AtomClass::Ord),
         "lvert" | "rvert" => ("|", AtomClass::Ord),
         "top" => ("⊤", AtomClass::Ord),
