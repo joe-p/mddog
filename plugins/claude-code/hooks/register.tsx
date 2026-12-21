@@ -230,7 +230,7 @@ export const register: Register = on => {
           required: ['path'],
         },
         isDeferred: false,
-      }),
+      }).catch(err => $.ui.log(`mddog: the open tool isn't available: ${String(err)}`, { to: 'debug' })),
     ])
     return next(e)
   })
