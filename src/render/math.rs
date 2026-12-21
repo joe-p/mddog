@@ -689,6 +689,17 @@ impl Parser {
             "mathopen" => Node::Class(AtomClass::Open, Box::new(self.arg())),
             "mathclose" => Node::Class(AtomClass::Close, Box::new(self.arg())),
             "mathpunct" => Node::Class(AtomClass::Punct, Box::new(self.arg())),
+            "pmod" | "pod" => {
+                let a = self.arg();
+                let mut v = vec![Node::Space(0.33), Node::Sym("(".into(), AtomClass::Open, false)];
+                if n == "pmod" {
+                    v.push(Node::Name("mod".into(), Limits::Side));
+                }
+                v.push(a);
+                v.push(Node::Sym(")".into(), AtomClass::Close, false));
+                Node::Group(v)
+            }
+            "bmod" => Node::Class(AtomClass::Bin, Box::new(Node::Name("mod".into(), Limits::Side))),
             "overset" | "stackrel" | "underset" => {
                 let a = Box::new(self.arg());
                 let base = Box::new(self.arg());
