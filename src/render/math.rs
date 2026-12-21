@@ -85,7 +85,8 @@ enum Node {
         sub: Option<Box<Node>>,
     },
     Text(String),
-    Font(u8, Vec<Node>),
+    /// True for `\rm`, `\bf`, `\it` and `\cal`, which hold the rest of the group.
+    Font(u8, Vec<Node>, bool),
     /// `\displaystyle` (true) or `\textstyle` (false) for the rest of the group.
     Style(bool, Vec<Node>),
     /// `\mathrel{…}` and its kin.
@@ -457,7 +458,7 @@ impl Parser {
                             "it" => 5,
                             _ => 3,
                         };
-                        out.push(Node::Font(f, rest));
+                        out.push(Node::Font(f, rest, true));
                         continue;
                     }
                     "displaystyle" | "textstyle" => {
@@ -603,7 +604,7 @@ impl Parser {
             "text" | "mbox" | "textrm" | "textnormal" | "textup" => text_node(&self.raw_arg()),
             "textit" | "textbf" => {
                 let t = text_node(&self.raw_arg());
-                Node::Font(if n == "textbf" { 1 } else { 5 }, vec![t])
+                Node::Font(if n == "textbf" { 1 } else { 5 }, vec![t], false)
             }
             "operatorname" => {
                 self.ws();
@@ -626,7 +627,7 @@ impl Parser {
                     "mathsf" => 7,
                     _ => 8,
                 };
-                Node::Font(f, vec![self.arg()])
+                Node::Font(f, vec![self.arg()], false)
             }
             "left" => {
                 self.ws();
@@ -947,8 +948,8 @@ fn mono(c: char) -> char {
 fn short(n: &Node) -> Option<bool> {
     match n {
         Node::Sym(s, _, _) => Some(s.chars().all(|c| SHORT.contains(c))),
-        Node::Font(2 | 3 | 6, _) => Some(false),
-        Node::Group(v) | Node::Font(_, v) if !v.is_empty() => {
+        Node::Font(2 | 3 | 6, ..) => Some(false),
+        Node::Group(v) | Node::Font(_, v, _) if !v.is_empty() => {
             let all: Option<Vec<bool>> = v.iter().map(short).collect();
             all.map(|a| a.iter().all(|&s| s))
         }
@@ -973,11 +974,22 @@ fn class_of(n: &Node) -> AtomClass {
     }
 }
 
+/// Unpacks style switches and declaration fonts, which are not atoms in TeX and leave the spacing around them alone.
+fn flatten<'n>(v: &'n [Node], st: MathStyle, out: &mut Vec<(&'n Node, MathStyle)>) {
+    for n in v {
+        match n {
+            Node::Style(display, u) => flatten(u, MathStyle { display: *display, ..st }, out),
+            Node::Font(font, u, true) => flatten(u, MathStyle { font: *font, ..st }, out),
+            _ => out.push((n, st)),
+        }
+    }
+}
+
 /// Classes for a list, with TeX's rule that a binary operator with nothing to join is ordinary (`-x`, `(+`).
 /// Spaces are skipped over.
-fn classes(v: &[Node]) -> Vec<AtomClass> {
-    let mut c: Vec<AtomClass> = v.iter().map(class_of).collect();
-    let idx: Vec<usize> = (0..v.len()).filter(|&i| !matches!(v[i], Node::Space(_))).collect();
+fn classes(v: &[(&Node, MathStyle)]) -> Vec<AtomClass> {
+    let mut c: Vec<AtomClass> = v.iter().map(|(n, _)| class_of(n)).collect();
+    let idx: Vec<usize> = (0..v.len()).filter(|&i| !matches!(v[i].0, Node::Space(_))).collect();
     for k in 0..idx.len() {
         let prev = k.checked_sub(1).map(|p| c[idx[p]]);
         if c[idx[k]] == AtomClass::Bin && prev.is_none_or(|p| matches!(p, AtomClass::Bin | AtomClass::Op | AtomClass::Rel | AtomClass::Open | AtomClass::Punct)) {
@@ -1039,7 +1051,9 @@ impl<'a> Layout<'a> {
     fn seq(&mut self, v: &[Node], st: MathStyle) -> MBox {
         let mut out = mbox();
         let mut prev: Option<AtomClass> = None;
-        for (n, cls) in v.iter().zip(classes(v)) {
+        let mut flat = vec![];
+        flatten(v, st, &mut flat);
+        for (&(n, st), cls) in flat.iter().zip(classes(&flat)) {
             if !matches!(n, Node::Space(_)) {
                 if let Some(p) = prev {
                     out.w += class_space(p, cls, st.script) * st.size;
@@ -1079,7 +1093,7 @@ impl<'a> Layout<'a> {
                 self.text(&out, st, bold, false)
             }
             Node::Group(v) => self.seq(v, st),
-            Node::Font(f, v) => self.seq(v, MathStyle { font: *f, ..st }),
+            Node::Font(f, v, _) => self.seq(v, MathStyle { font: *f, ..st }),
             Node::Style(d, v) => self.seq(v, MathStyle { display: *d, ..st }),
             Node::Class(_, b) => self.node(b, st),
             Node::Text(s) => {
@@ -1501,4 +1515,22 @@ pub fn layout(fonts: &mut Fonts, tex: &str, size: f32, display: bool) -> MBox {
     b.asc = b.asc.max(0.8 * size);
     b.desc = b.desc.max(0.25 * size);
     b
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn style_switches_keep_the_atom_classes_around_them() {
+        let mut fonts = Fonts::new();
+        let w = |fonts: &mut Fonts, tex: &str| layout(fonts, tex, 16.0, false).w;
+        assert!((w(&mut fonts, "a\\textstyle+b") - w(&mut fonts, "a+b")).abs() < 1e-3);
+        assert!((w(&mut fonts, "a\\textstyle=b") - w(&mut fonts, "a=b")).abs() < 1e-3);
+        assert!((w(&mut fonts, "a\\textstyle\\displaystyle+b") - w(&mut fonts, "a+b")).abs() < 1e-3);
+        // `\rm` changes the glyph widths, so compare only the space the `+` adds.
+        let with = w(&mut fonts, "a\\rm+b") - w(&mut fonts, "a\\rm b");
+        let plain = w(&mut fonts, "a+b") - w(&mut fonts, "a b");
+        assert!((with - plain).abs() < 1e-3);
+    }
 }
