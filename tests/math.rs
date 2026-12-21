@@ -121,6 +121,31 @@ fn tex_commands_from_the_fixtures_draw() {
     assert_eq!(texts(&v), ["1", "3"]);
     assert_eq!(texts(&items(r"a \not\in B")), ["a", "∉", "B"]);
     assert_eq!(texts(&items(r"n \nmid (p - 1)")), ["n", "∤", "(", "p", "−", "1", ")"]);
+    for (tex, sym) in [
+        (r"\cong", "≅"),
+        (r"\parallel", "∥"),
+        (r"\nparallel", "∦"),
+        (r"\coloneqq", "≔"),
+        (r"\therefore", "∴"),
+        (r"\checkmark", "✓"),
+        (r"\square", "□"),
+        (r"\bullet", "∙"),
+        (r"\hookrightarrow", "↪"),
+        (r"\subsetneq", "⊊"),
+        (r"\models", "⊨"),
+        (r"\colon", ":"),
+        (r"\varkappa", "ϰ"),
+        (r"\degree", "°"),
+    ] {
+        assert_eq!(texts(&items(tex)), [sym], "{tex}");
+    }
+    assert!(!texts(&items(r"\bigodot_{i} a_i")).iter().any(|t| t.starts_with('\\')));
+    assert!(!texts(&items(r"\coth x")).iter().any(|t| t.starts_with('\\')));
+    for cmd in [r"\sech x", r"\medspace", r"\thickspace"] {
+        let b = mddog::render::math::layout(&mut mddog::render::text::Fonts::new(), cmd, 32.0, false);
+        assert_eq!(texts(&b.items)[0], cmd.split(' ').next().unwrap(), "commands GitHub doesn't define stay as source");
+    }
+    assert_eq!(texts(&items(r"\not\parallel")), ["∦"]);
     assert_eq!(texts(&items(r"a \equiv 0 \pmod p")), ["a", "≡", "0", "(", "mod", "p", ")"]);
     assert_eq!(texts(&items(r"a \equiv 0 \pmod{pq}")), ["a", "≡", "0", "(", "mod", "p", "q", ")"]);
     assert_eq!(texts(&items(r"a \bmod b")), ["a", "mod", "b"]);
