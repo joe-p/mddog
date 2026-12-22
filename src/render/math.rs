@@ -96,7 +96,7 @@ enum Node {
     Space(f32),
     /// Space whose width depends on whether it is in display style `(display, other)`.
     ChoiceSpace(f32, f32),
-    /// Atom with fixed spacing on both sides (in em), overriding class spacing with neighbours.
+    /// Atom with fixed spacing on both sides (in em), overriding class spacing on both sides when bare, and on its left when wrapped.
     Padded(AtomClass, f32, Box<Node>),
     Accent(Accent, Box<Node>),
     BigOp(String, Limits),
@@ -612,7 +612,7 @@ fn symbol(n: &str) -> Option<(&'static str, AtomClass)> {
         "Simcolon" => ("∼∷", AtomClass::Rel),
         "colondash" => ("∶−", AtomClass::Rel),
         "Colondash" => ("∷−", AtomClass::Rel),
-        "dashcolon" => ("∹", AtomClass::Rel),
+        "dashcolon" => ("−∶", AtomClass::Rel),
         "Dashcolon" => ("−∷", AtomClass::Rel),
         "nuparrow" => ("↑\u{338}", AtomClass::Rel),
         "ndownarrow" => ("↓\u{338}", AtomClass::Rel),
@@ -1314,7 +1314,7 @@ fn class_space(l: AtomClass, r: AtomClass, script: bool) -> f32 {
 }
 
 /// Letters with no ascender, so an accent over them sits low.
-const SHORT: &str = "acegmnopqrsuvwxyzıȷαγεηικμνοπρστυχωϵϱςϖϰϝ";
+const SHORT: &str = "acegmnopqrsuvwxyzıȷαγεηικμνοπρστυφχωϵϱςϖϰϝ";
 
 /// A tall delimiter drawn as a stroked path. Returns its width.
 fn delim_path(ch: &str, x: f32, top: f32, bot: f32, size: f32) -> Option<(MItem, f32)> {

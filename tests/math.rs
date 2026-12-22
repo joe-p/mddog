@@ -129,6 +129,7 @@ fn tex_commands_from_the_fixtures_draw() {
         (r"\coloneq", "∶="),
         (r"\eqqcolon", "≕"),
         (r"\eqcolon", "=∶"),
+        (r"\dashcolon", "−∶"),
         (r"\Coloneq", "∷="),
         (r"\Eqcolon", "=∷"),
         (r"\therefore", "∴"),
@@ -380,6 +381,11 @@ fn tex_commands_from_the_fixtures_draw() {
     assert!((hat_varkappa.asc - hat_kappa.asc).abs() < 0.01);
     let hat_digamma = mddog::render::math::layout(&mut mddog::render::text::Fonts::new(), r"\hat{\digamma}", 32.0, false);
     assert!((hat_digamma.asc - hat_kappa.asc).abs() < 0.01);
+    // \hat{\varphi} sits at x-height like \hat{\kappa}, while \hat{\phi} is tall
+    let hat_varphi = mddog::render::math::layout(&mut mddog::render::text::Fonts::new(), r"\hat{\varphi}", 32.0, false);
+    assert!((hat_varphi.asc - hat_kappa.asc).abs() < 0.01);
+    let hat_phi = mddog::render::math::layout(&mut mddog::render::text::Fonts::new(), r"\hat{\phi}", 32.0, false);
+    assert!(hat_phi.asc > hat_varphi.asc, "hat phi asc: {}, hat varphi asc: {}", hat_phi.asc, hat_varphi.asc);
     // \mod doesn't swallow the next token, and \bmod acts as a binary operator before unary signs
     assert_eq!(width(r"a \equiv b \mod (-1)", false), width(r"a \equiv b \mod ({-1})", false));
     assert!((width(r"a \equiv b \mod \sin x", false) - width(r"a \equiv b \mod \sin", false) - width("x", false) - 0.167 * 32.0).abs() < 0.01);

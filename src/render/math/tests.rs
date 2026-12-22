@@ -367,7 +367,7 @@ fn complete_base_ams_gensymb_and_mathtools_symbols_match_github() {
         ("Simcolon", "∼∷"),
         ("colondash", "∶−"),
         ("Colondash", "∷−"),
-        ("dashcolon", "∹"),
+        ("dashcolon", "−∶"),
         ("Dashcolon", "−∷"),
         ("nuparrow", "↑\u{338}"),
         ("ndownarrow", "↓\u{338}"),
@@ -413,6 +413,8 @@ fn added_greek_bigops_and_functions_parse() {
     }
     assert_eq!(short(&parse_all(r"\varkappa")[0]), Some(true));
     assert_eq!(short(&parse_all(r"\digamma")[0]), Some(true));
+    assert_eq!(short(&parse_all(r"\varphi")[0]), Some(true));
+    assert_eq!(short(&parse_all(r"\phi")[0]), Some(false));
     for (name, glyph) in [("bigodot", "⨀"), ("bigsqcup", "⨆"), ("biguplus", "⨄"), ("bigvee", "⋁"), ("bigwedge", "⋀"), ("intop", "∫"), ("ointop", "∮")] {
         assert!(matches!(parse_all(&format!("\\{name}")).as_slice(), [Node::BigOp(s, Limits::Display)] if s.as_str() == glyph), "{name}");
     }
