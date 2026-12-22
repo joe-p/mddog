@@ -361,6 +361,11 @@ fn tex_commands_from_the_fixtures_draw() {
     let bmod_sub = text_x(r"\bmod_i", "i") - text_x(r"\bmod_i", "mod");
     let name_sub = text_x(r"\operatorname{mod}_i", "i") - text_x(r"\operatorname{mod}_i", "mod");
     assert!((bmod_sub - name_sub).abs() < 0.01, "\\bmod_i subscript offset: {bmod_sub} vs {name_sub}");
+    for (wrapped, plain) in [(r"\mathbin{\bmod}_i", r"\mathbin{\operatorname{mod}}_i"), (r"{\bmod}_i", r"{\operatorname{mod}}_i")] {
+        let wrapped_sub = text_x(wrapped, "i") - text_x(wrapped, "mod");
+        let plain_sub = text_x(plain, "i") - text_x(plain, "mod");
+        assert!((wrapped_sub - plain_sub).abs() < 0.01, "{wrapped} subscript offset: {wrapped_sub} vs {plain_sub}");
+    }
     // subscript and overset wrappers carry Op (thin on the right); \mathbin carries Bin (medium on the right).
     bmod_pad(r"a \overset{!}{\bmod} b", r"a \overset{!}{\operatorname{mod}} b", 2.0 * 0.278 - 0.167);
     bmod_pad(r"a \mathbin{\bmod} b", r"a \mathbin{\operatorname{mod}} b", 2.0 * 0.278 - 0.222);

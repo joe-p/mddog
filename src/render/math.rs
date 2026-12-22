@@ -1465,17 +1465,26 @@ fn is_space(n: &Node) -> bool {
     matches!(n, Node::Space(_) | Node::ChoiceSpace(..))
 }
 
-/// Whether a node carries `\bmod`'s fixed padding, looking through script, class, stack and single-atom group wrappers.
-fn padded(n: &Node) -> bool {
+/// The fixed padding (in em) a node carries, looking through `\bmod`'s script, class, stack and single-atom
+/// group wrappers.
+fn pad_em(n: &Node) -> Option<f32> {
     match n {
-        Node::Padded(..) => true,
-        Node::Script { base, .. } | Node::Class(_, base) | Node::Stack { base, .. } => padded(base),
+        Node::Padded(_, pad, _) => Some(*pad),
+        Node::Script { base, .. } | Node::Class(_, base) | Node::Stack { base, .. } => pad_em(base),
         Node::Group(v) => {
             let mut atoms = v.iter().filter(|n| !is_space(n));
-            matches!((atoms.next(), atoms.next()), (Some(only), None) if padded(only))
+            match (atoms.next(), atoms.next()) {
+                (Some(only), None) => pad_em(only),
+                _ => None,
+            }
         }
-        _ => false,
+        _ => None,
     }
+}
+
+/// Whether a node carries `\bmod`'s fixed padding, looking through script, class, stack and single-atom group wrappers.
+fn padded(n: &Node) -> bool {
+    pad_em(n).is_some()
 }
 
 /// Whether a node is the bare `\bmod` padding, whose class MathJax's `setTeXclass` drops for both neighbours.
@@ -1715,11 +1724,8 @@ impl<'a> Layout<'a> {
                     return self.limits_box(b, sp, sb, st);
                 }
                 let mut b = self.node(base, st);
-                // A padded base (\bmod) puts its right pad after the script, not before it.
-                let right_pad = match &**base {
-                    Node::Padded(_, pad, _) => pad * st.size,
-                    _ => 0.0,
-                };
+                // A padded base (\bmod), possibly wrapped, puts its right pad after the script, not before it.
+                let right_pad = pad_em(base).unwrap_or(0.0) * st.size;
                 // The prime glyph is already raised, so primes alone keep full size on the baseline.
                 let primes = matches!(sup.as_deref(), Some(Node::Sym(s, ..)) if s.chars().all(|c| c == '′'));
                 let mut sp = sup.as_ref().map(|s| self.node(s, if primes { MathStyle { script: true, ..st } } else { ss }));
