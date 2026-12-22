@@ -421,6 +421,8 @@ fn added_greek_bigops_and_functions_parse() {
     }
     assert!(matches!(parse_all(r"\smallint").as_slice(), [Node::Sym(s, AtomClass::Op, false)] if s == "∫"));
     assert!(matches!(parse_all(r"\coth").as_slice(), [Node::Name(s, Limits::Side)] if s == "coth"));
+    assert!(matches!(parse_all(r"\liminf").as_slice(), [Node::Name(s, Limits::Display)] if s == "lim\u{2009}inf"));
+    assert!(matches!(parse_all(r"\limsup").as_slice(), [Node::Name(s, Limits::Display)] if s == "lim\u{2009}sup"));
 }
 
 #[test]
@@ -450,7 +452,7 @@ fn added_spacing_and_modular_commands_match_github() {
 
     let bmod = parse_all(r"\bmod");
     assert_eq!(bmod.len(), 1);
-    assert!(matches!(&bmod[0], Node::Padded(AtomClass::Bin, pad, inner) if *pad == 0.278 && matches!(&**inner, Node::Name(s, Limits::Side) if s == "mod")));
+    assert!(matches!(&bmod[0], Node::Padded(AtomClass::Op, pad, inner) if *pad == 0.278 && matches!(&**inner, Node::Name(s, Limits::Side) if s == "mod")));
 
     let v = parse_all(r"\mod b");
     assert_eq!(v.len(), 2);
@@ -536,15 +538,20 @@ fn delimiters_match_mathjax() {
 }
 
 #[test]
-fn padded_bmod_ignores_wrapper_classes_and_demotes_following_bin() {
+fn bmod_wrappers_keep_classes_and_demote_following_bin() {
     let classes_of = |tex: &str| classes(&parse_all(tex));
-    assert_eq!(classes_of(r"\bmod -b"), [AtomClass::Bin, AtomClass::Ord, AtomClass::Ord]);
-    assert_eq!(classes_of(r"a \bmod -b"), [AtomClass::Ord, AtomClass::Bin, AtomClass::Ord, AtomClass::Ord]);
-    assert_eq!(classes_of(r"(\bmod -b)"), [AtomClass::Open, AtomClass::Bin, AtomClass::Ord, AtomClass::Ord, AtomClass::Close]);
-    assert_eq!(classes_of(r"a \bmod_i -b"), [AtomClass::Ord, AtomClass::Bin, AtomClass::Ord, AtomClass::Ord]);
+    assert_eq!(classes_of(r"\bmod -b"), [AtomClass::Op, AtomClass::Ord, AtomClass::Ord]);
+    assert_eq!(classes_of(r"a \bmod -b"), [AtomClass::Ord, AtomClass::Op, AtomClass::Ord, AtomClass::Ord]);
+    assert_eq!(classes_of(r"(\bmod -b)"), [AtomClass::Open, AtomClass::Op, AtomClass::Ord, AtomClass::Ord, AtomClass::Close]);
+    assert_eq!(classes_of(r"a \bmod_i -b"), [AtomClass::Ord, AtomClass::Op, AtomClass::Ord, AtomClass::Ord]);
+    assert_eq!(classes_of(r"a \bmod_i b"), [AtomClass::Ord, AtomClass::Op, AtomClass::Ord]);
+    assert_eq!(classes_of(r"a \overset{!}{\bmod} b"), [AtomClass::Ord, AtomClass::Op, AtomClass::Ord]);
+    assert_eq!(classes_of(r"a \mathbin{\bmod} b"), [AtomClass::Ord, AtomClass::Bin, AtomClass::Ord]);
+    assert!(bare_padded(&parse_all(r"\bmod")[0]));
     for tex in [r"a \bmod_i b", r"a \overset{!}{\bmod} b", r"a \mathbin{\bmod} b"] {
         let v = parse_all(tex);
         assert!(padded(&v[1]), "{tex} wrapper should still count as padded");
+        assert!(!bare_padded(&v[1]), "{tex} wrapper is not bare padding");
     }
 }
 

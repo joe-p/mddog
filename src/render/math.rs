@@ -1134,7 +1134,7 @@ impl Parser {
                 v.push(Node::Sym(")".into(), AtomClass::Close, false));
                 Node::Group(v)
             }
-            "bmod" => Node::Padded(AtomClass::Bin, 0.278, Box::new(Node::Name("mod".into(), Limits::Side))),
+            "bmod" => Node::Padded(AtomClass::Op, 0.278, Box::new(Node::Name("mod".into(), Limits::Side))),
             "mod" => Node::Class(AtomClass::Op, Box::new(Node::Group(vec![Node::ChoiceSpace(1.0, 0.67), Node::Name("mod".into(), Limits::Side), Node::Space(0.33)]))),
             "overset" | "stackrel" | "underset" => {
                 let a = Box::new(self.arg());
@@ -1157,7 +1157,15 @@ impl Parser {
             "TeX" => Node::Logo("TeX"),
             "LaTeX" => Node::Logo("LaTeX"),
             "KaTeX" => Node::Logo("KaTeX"),
-            _ if FUNCS.contains(&n) => Node::Name(n.to_string(), if LIMIT_FUNCS.contains(&n) { Limits::Display } else { Limits::Side }),
+            _ if FUNCS.contains(&n) => {
+                // MathJax defines \liminf and \limsup as `lim&thinsp;inf` / `lim&thinsp;sup`.
+                let s = match n {
+                    "liminf" => "lim\u{2009}inf",
+                    "limsup" => "lim\u{2009}sup",
+                    _ => n,
+                };
+                Node::Name(s.to_string(), if LIMIT_FUNCS.contains(&n) { Limits::Display } else { Limits::Side })
+            }
             _ => Node::Text(format!("\\{n}")),
         }
     }
@@ -1450,14 +1458,20 @@ fn padded(n: &Node) -> bool {
     }
 }
 
+/// Whether a node is the bare `\bmod` padding, whose class MathJax's `setTeXclass` drops for both neighbours.
+fn bare_padded(n: &Node) -> bool {
+    matches!(n, Node::Padded(..))
+}
+
 /// Classes for a list, with TeX's rule that a binary operator with nothing to join is ordinary (`-x`, `(+`).
-/// Spaces are skipped over, and a padded atom has no class for its neighbours, so a following `-` is unary.
+/// Spaces are skipped over, and a bare padded atom clears the previous class so a following `-` is unary.
+/// Wrapped padding keeps its wrapper's class for the right-hand neighbour.
 fn classes(v: &[Node]) -> Vec<AtomClass> {
     let mut c: Vec<AtomClass> = v.iter().map(class_of).collect();
     let idx: Vec<usize> = (0..v.len()).filter(|&i| !is_space(&v[i])).collect();
     let mut prev: Option<AtomClass> = None;
     for &i in &idx {
-        if padded(&v[i]) {
+        if bare_padded(&v[i]) {
             prev = None;
             continue;
         }
@@ -1468,7 +1482,7 @@ fn classes(v: &[Node]) -> Vec<AtomClass> {
     }
     for k in 0..idx.len() {
         let i = idx[k];
-        if padded(&v[i]) {
+        if bare_padded(&v[i]) {
             continue;
         }
         let next = idx.get(k + 1).map(|&j| c[j]);
@@ -1534,7 +1548,8 @@ impl<'a> Layout<'a> {
                 {
                     out.w += class_space(p, cls, st.script) * st.size;
                 }
-                prev = Some((cls, padded));
+                // A bare padded atom overrides class spacing on both sides; a wrapped one only on its left.
+                prev = Some((cls, bare_padded(n)));
             }
             let b = self.node(n, st);
             append(&mut out, b, 0.0);
@@ -1577,7 +1592,17 @@ impl<'a> Layout<'a> {
                 b.asc = b.asc.max(0.73 * st.size);
                 b
             }
-            Node::Name(s, _) => self.text(s, MathStyle { font: 0, ..st }, false, false),
+            Node::Name(s, _) => {
+                let mut out = mbox();
+                for (i, part) in s.split('\u{2009}').enumerate() {
+                    if i > 0 {
+                        out.w += 0.167 * st.size;
+                    }
+                    let b = self.text(part, MathStyle { font: 0, ..st }, false, false);
+                    append(&mut out, b, 0.0);
+                }
+                out
+            }
             Node::Space(e) => MBox { w: e * st.size, asc: 0.0, desc: 0.0, items: vec![] },
             Node::ChoiceSpace(display, other) => MBox { w: if st.display { *display } else { *other } * st.size, asc: 0.0, desc: 0.0, items: vec![] },
             Node::Padded(_, pad, inner) => {

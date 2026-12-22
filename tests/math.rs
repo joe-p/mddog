@@ -224,6 +224,8 @@ fn tex_commands_from_the_fixtures_draw() {
     }
     assert_eq!(texts(&items(r"\bigodot_{i} a_i")), ["⨀", "i", "a", "i"]);
     assert_eq!(texts(&items(r"\coth x")), ["coth", "x"]);
+    assert_eq!(texts(&items(r"\liminf x")), ["lim", "inf", "x"]);
+    assert_eq!(texts(&items(r"\limsup x")), ["lim", "sup", "x"]);
     for cmd in [r"\sech x", r"\csch x", r"\arcsinh x", r"\arccosh x", r"\arctanh x", r"\arccot x", r"\arcsec x", r"\arccsc x", r"\medspace", r"\thickspace"] {
         let b = mddog::render::math::layout(&mut mddog::render::text::Fonts::new(), cmd, 32.0, false);
         assert_eq!(texts(&b.items)[0], cmd.split(' ').next().unwrap(), "commands GitHub doesn't define stay as source");
@@ -285,6 +287,11 @@ fn tex_commands_from_the_fixtures_draw() {
     assert!(matches!(v.as_slice(), [MItem::Text { f, .. }] if f.style & mddog::render::text::ITALIC == 0), "\\not\\models should be upright");
     // spacing classes and widths follow GitHub
     let width = |tex: &str, display: bool| mddog::render::math::layout(&mut mddog::render::text::Fonts::new(), tex, 32.0, display).w;
+    for (name, tail) in [("liminf", r"\inf"), ("limsup", r"\sup")] {
+        let cmd = format!(r"\{name}");
+        let gap = width(&cmd, false) - width(r"\lim", false) - width(tail, false);
+        assert!((gap - 0.167 * 32.0).abs() < 0.01, "{name} thin space: {gap}");
+    }
     assert_eq!(width(r"x\triangledown y", false), width(r"x\mathord{\triangledown}y", false));
     assert_ne!(width(r"x\triangledown y", false), width(r"x\bigtriangledown y", false));
     assert_eq!(width(r"x\bigtriangledown y", false), width(r"x\mathbin{\bigtriangledown}y", false));
@@ -320,7 +327,8 @@ fn tex_commands_from_the_fixtures_draw() {
     assert!((delta(r"a\equiv 0\pod{pq}") - 0.56 * 32.0).abs() < 0.01);
     assert!((delta(r"a\mod b") - 0.33 * 32.0).abs() < 0.01);
     assert_eq!(width(r"a\bmod b", true), width(r"a\bmod b", false));
-    // \bmod keeps 5/18em padding on both sides, overriding class spacing even through wrappers
+    // \bmod pads 5/18em on both sides and overrides class spacing entering the core; a bare \bmod also drops
+    // class spacing leaving it, while wrappers keep their class for the next neighbour.
     let bmod_pad = |actual: &str, base: &str, em: f32| {
         let got = width(actual, false) - width(base, false);
         assert!((got - em * 32.0).abs() < 0.01, "{actual} vs {base}: got {got}, want {}", em * 32.0);
@@ -329,7 +337,7 @@ fn tex_commands_from_the_fixtures_draw() {
     bmod_pad(r"\bmod b", r"\operatorname{mod}b", 2.0 * 0.278 - 0.167);
     bmod_pad(r"(\bmod b)", r"(\operatorname{mod}b)", 2.0 * 0.278 - 0.167);
     bmod_pad(r"x^{a \bmod b}", r"x^{a\operatorname{mod}b}", (2.0 * 0.278 - 2.0 * 0.167) * 0.7);
-    bmod_pad(r"a \bmod_i b", r"a\operatorname{mod}_i b", 2.0 * 0.278 - 2.0 * 0.167);
+    bmod_pad(r"a \bmod_i b", r"a\operatorname{mod}_i b", 2.0 * 0.278 - 0.167);
     // \bmod's right pad goes after its subscript, so the subscript sits as close to "mod" as \operatorname{mod}_i's
     let text_x = |tex: &str, glyph: &str| {
         mddog::render::math::layout(&mut mddog::render::text::Fonts::new(), tex, 32.0, false)
@@ -344,8 +352,9 @@ fn tex_commands_from_the_fixtures_draw() {
     let bmod_sub = text_x(r"\bmod_i", "i") - text_x(r"\bmod_i", "mod");
     let name_sub = text_x(r"\operatorname{mod}_i", "i") - text_x(r"\operatorname{mod}_i", "mod");
     assert!((bmod_sub - name_sub).abs() < 0.01, "\\bmod_i subscript offset: {bmod_sub} vs {name_sub}");
-    bmod_pad(r"a \overset{!}{\bmod} b", r"a \overset{!}{\operatorname{mod}} b", 2.0 * 0.278 - 2.0 * 0.167);
-    bmod_pad(r"a \mathbin{\bmod} b", r"a \mathbin{\operatorname{mod}} b", 2.0 * 0.278 - 2.0 * 0.222);
+    // subscript and overset wrappers carry Op (thin on the right); \mathbin carries Bin (medium on the right).
+    bmod_pad(r"a \overset{!}{\bmod} b", r"a \overset{!}{\operatorname{mod}} b", 2.0 * 0.278 - 0.167);
+    bmod_pad(r"a \mathbin{\bmod} b", r"a \mathbin{\operatorname{mod}} b", 2.0 * 0.278 - 0.222);
     // \pmod folds 6mu and the Op mod's thin space before its argument
     let pmod_inline = width(r"\pmod p", false) - width("(p)", false) - width(r"\operatorname{mod}", false);
     assert!((pmod_inline - (0.44 + 0.33 + 0.167) * 32.0).abs() < 0.01, "pmod inline: {pmod_inline}");
@@ -361,7 +370,7 @@ fn tex_commands_from_the_fixtures_draw() {
     assert!((mod_display - (1.0 + 0.33 + 2.0 * 0.167) * 32.0).abs() < 0.01, "mod display: {mod_display}");
     assert!((width(r"x \mod b", false) - width("x", false) - width(r"\mod b", false) - 0.167 * 32.0).abs() < 0.01);
     assert!((width(r"\mod b", false) - width(r"\mod", false) - width("b", false) - 0.167 * 32.0).abs() < 0.01);
-    // Padded has no class for its neighbours, so a following unary Bin is demoted
+    // Bare Padded drops its class for both neighbours, so a following unary Bin is demoted
     assert_eq!(width(r"(\bmod -b)", false), width(r"(\bmod {-b})", false));
     assert_eq!(width(r"\bmod -b", false), width(r"\bmod {-b}", false));
     assert_eq!(width(r"a \bmod -b", false), width(r"a \bmod {-b}", false));
