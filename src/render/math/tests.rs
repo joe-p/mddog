@@ -509,6 +509,15 @@ fn dots_and_implications_match_mathjax() {
 }
 
 #[test]
+fn long_dots_run_does_not_recurse() {
+    let nodes = parse_all(&r"\dots ".repeat(600));
+    assert_eq!(nodes.len(), 600);
+    for n in &nodes {
+        assert!(matches!(n, Node::Sym(s, AtomClass::Inner, false) if s == "…"), "{n:?}");
+    }
+}
+
+#[test]
 fn delimiters_match_mathjax() {
     let delims = |tex: &str| match parse_all(tex).into_iter().next() {
         Some(Node::Delim(l, r, _)) => (l, r),

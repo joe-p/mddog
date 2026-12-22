@@ -119,6 +119,7 @@ enum Node {
 struct Parser {
     c: Vec<char>,
     i: usize,
+    peeking: bool,
 }
 
 fn greek(n: &str) -> Option<&'static str> {
@@ -685,7 +686,7 @@ fn spaced_rel(s: &str) -> Node {
 
 /// Parses a whole TeX string, skipping stray closers.
 fn parse_all(tex: &str) -> Vec<Node> {
-    let mut p = Parser { c: tex.chars().collect(), i: 0 };
+    let mut p = Parser { c: tex.chars().collect(), i: 0, peeking: false };
     let mut nodes = vec![];
     while p.i < p.c.len() {
         let mut v = p.seq(&[]);
@@ -1090,10 +1091,16 @@ impl Parser {
             "impliedby" => spaced_rel("⟸"),
             "iff" => spaced_rel("⟺"),
             "dots" => {
-                let save = self.i;
-                let next = self.atom();
-                self.i = save;
-                let cdots = matches!(next.as_ref().map(class_of), Some(AtomClass::Bin | AtomClass::Rel));
+                let cdots = if self.peeking {
+                    false
+                } else {
+                    self.peeking = true;
+                    let save = self.i;
+                    let next = self.atom();
+                    self.i = save;
+                    self.peeking = false;
+                    matches!(next.as_ref().map(class_of), Some(AtomClass::Bin | AtomClass::Rel))
+                };
                 Node::Sym(if cdots { "⋯" } else { "…" }.into(), AtomClass::Inner, false)
             }
             "quad" => Node::Space(1.0),
