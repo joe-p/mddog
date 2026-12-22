@@ -427,7 +427,7 @@ fn symbol(n: &str) -> Option<(&'static str, AtomClass)> {
         "notChar" => ("⧸", AtomClass::Bin),
         "Longleftarrow" => ("⟸", AtomClass::Rel),
         "smallint" => ("∫", AtomClass::Op),
-        "iddots" => ("⋰", AtomClass::Rel),
+        "iddots" => ("⋰", AtomClass::Inner),
         "dotsc" => ("…", AtomClass::Inner),
         "dotsb" => ("⋯", AtomClass::Inner),
         "dotsm" => ("⋯", AtomClass::Inner),
@@ -641,7 +641,7 @@ fn negate(s: &str) -> Option<&'static str> {
         "∋" => "∌",
         "∣" => "∤",
         "∥" => "∦",
-        "∼" | "~" => "≁",
+        "∼" => "≁",
         "≃" => "≄",
         "≅" => "≇",
         "≈" => "≉",
@@ -1294,7 +1294,7 @@ fn class_space(l: AtomClass, r: AtomClass, script: bool) -> f32 {
     let (thin, med, thick) = (0.167, 0.222, 0.278);
     let (v, always) = match (l, r) {
         (Ord | Close | Op, Op) | (Op, Ord) => (thin, true),
-        (Ord | Op | Close | Inner, Bin) | (Bin, Ord | Op | Open | Inner) => (med, false),
+        (Ord | Close | Inner, Bin) | (Bin, Ord | Op | Open | Inner) => (med, false),
         (Ord | Op | Close | Inner, Rel) | (Rel, Ord | Op | Open | Inner) => (thick, false),
         (Punct, Ord | Op | Rel | Open | Close | Punct | Inner) => (thin, false),
         (Inner, Op) => (thin, true),
@@ -1657,6 +1657,11 @@ impl<'a> Layout<'a> {
                     return self.limits_box(b, sp, sb, st);
                 }
                 let mut b = self.node(base, st);
+                // A padded base (\bmod) puts its right pad after the script, not before it.
+                let right_pad = match &**base {
+                    Node::Padded(_, pad, _) => pad * st.size,
+                    _ => 0.0,
+                };
                 // The prime glyph is already raised, so primes alone keep full size on the baseline.
                 let primes = matches!(sup.as_deref(), Some(Node::Sym(s, ..)) if s.chars().all(|c| c == '′'));
                 let mut sp = sup.as_ref().map(|s| self.node(s, if primes { MathStyle { script: true, ..st } } else { ss }));
@@ -1664,7 +1669,7 @@ impl<'a> Layout<'a> {
                 let up = if primes { 0.0 } else { (b.asc - 0.35 * ss.size).max(0.4 * st.size) };
                 let dn = 0.2 * st.size;
                 let mut w = 0.0f32;
-                let bw = b.w;
+                let bw = b.w - right_pad;
                 if let Some(p) = &mut sp {
                     shift(p, bw, -up);
                     w = w.max(p.w);

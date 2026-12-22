@@ -229,7 +229,6 @@ fn complete_base_ams_gensymb_and_mathtools_symbols_match_github() {
         ("smile", "⌣"),
         ("frown", "⌢"),
         ("Longleftarrow", "⟸"),
-        ("iddots", "⋰"),
         ("eqslantless", "⪕"),
         ("eqslantgtr", "⪖"),
         ("lessapprox", "⪅"),
@@ -375,6 +374,8 @@ fn complete_base_ams_gensymb_and_mathtools_symbols_match_github() {
     ] {
         assert_eq!(parsed(&format!("\\{name}")), (glyph.to_string(), AtomClass::Rel), "{name}");
     }
+    // MathJax's operator dictionary classifies U+22F0 (\iddots) as INNER.
+    assert_eq!(parsed(r"\iddots"), ("⋰".to_string(), AtomClass::Inner));
     for (name, glyph) in [("lmoustache", "⎰"), ("lgroup", "⟮")] {
         assert_eq!(parsed(&format!("\\{name}")), (glyph.to_string(), AtomClass::Open), "{name}");
     }
@@ -473,7 +474,7 @@ fn dots_and_implications_match_mathjax() {
         ("cdots", "⋯", AtomClass::Inner),
         ("vdots", "⋮", AtomClass::Ord),
         ("ddots", "⋱", AtomClass::Inner),
-        ("iddots", "⋰", AtomClass::Rel),
+        ("iddots", "⋰", AtomClass::Inner),
         ("dotsc", "…", AtomClass::Inner),
         ("dotsb", "⋯", AtomClass::Inner),
         ("dotsm", "⋯", AtomClass::Inner),
@@ -561,7 +562,6 @@ fn negation_matches_github() {
         ("∣", "∤"),
         ("∥", "∦"),
         ("∼", "≁"),
-        ("~", "≁"),
         ("≃", "≄"),
         ("≅", "≇"),
         ("≈", "≉"),
@@ -601,4 +601,17 @@ fn negation_matches_github() {
     for s in ["⊧", "⪯", "⪰", "|", "⟂"] {
         assert_eq!(negate(s), None, "{s}");
     }
+}
+
+#[test]
+fn class_space_matches_mathjax_texspace() {
+    let (thin, med) = (0.167, 0.222);
+    assert_eq!(class_space(AtomClass::Ord, AtomClass::Bin, false), med);
+    assert_eq!(class_space(AtomClass::Close, AtomClass::Bin, false), med);
+    assert_eq!(class_space(AtomClass::Inner, AtomClass::Bin, false), med);
+    assert_eq!(class_space(AtomClass::Op, AtomClass::Bin, false), 0.0);
+    assert_eq!(class_space(AtomClass::Op, AtomClass::Inner, false), thin);
+    assert_eq!(class_space(AtomClass::Op, AtomClass::Inner, true), 0.0);
+    assert_eq!(class_space(AtomClass::Inner, AtomClass::Op, false), thin);
+    assert_eq!(class_space(AtomClass::Inner, AtomClass::Op, true), thin);
 }

@@ -301,6 +301,7 @@ fn tex_commands_from_the_fixtures_draw() {
     assert_eq!(texts(&items(r"\dots + x")), ["⋯", "+", "x"]);
     assert_eq!(texts(&items(r"\dots x")), ["…", "x"]);
     assert!((width(r"x^{\ldots\sin y}", false) - width(r"x^{\ldots{\sin y}}", false) - 0.167 * 0.7 * 32.0).abs() < 0.01);
+    assert_eq!(width(r"x^{\sin y\ldots}", false), width(r"x^{\sin y{\ldots}}", false));
     assert!((width(r"a \implies b", false) - width(r"a \Longrightarrow b", false) - 2.0 * 0.278 * 32.0).abs() < 0.01);
     assert!((width(r"a \iff b", false) - width(r"a \Longleftrightarrow b", false) - 2.0 * 0.278 * 32.0).abs() < 0.01);
 
@@ -326,6 +327,20 @@ fn tex_commands_from_the_fixtures_draw() {
     bmod_pad(r"(\bmod b)", r"(\operatorname{mod}b)", 2.0 * 0.278 - 0.167);
     bmod_pad(r"x^{a \bmod b}", r"x^{a\operatorname{mod}b}", (2.0 * 0.278 - 2.0 * 0.167) * 0.7);
     bmod_pad(r"a \bmod_i b", r"a\operatorname{mod}_i b", 2.0 * 0.278 - 2.0 * 0.167);
+    // \bmod's right pad goes after its subscript, so the subscript sits as close to "mod" as \operatorname{mod}_i's
+    let text_x = |tex: &str, glyph: &str| {
+        mddog::render::math::layout(&mut mddog::render::text::Fonts::new(), tex, 32.0, false)
+            .items
+            .iter()
+            .find_map(|i| match i {
+                mddog::render::math::MItem::Text { s, x, .. } if s == glyph => Some(*x),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let bmod_sub = text_x(r"\bmod_i", "i") - text_x(r"\bmod_i", "mod");
+    let name_sub = text_x(r"\operatorname{mod}_i", "i") - text_x(r"\operatorname{mod}_i", "mod");
+    assert!((bmod_sub - name_sub).abs() < 0.01, "\\bmod_i subscript offset: {bmod_sub} vs {name_sub}");
     bmod_pad(r"a \overset{!}{\bmod} b", r"a \overset{!}{\operatorname{mod}} b", 2.0 * 0.278 - 2.0 * 0.167);
     bmod_pad(r"a \mathbin{\bmod} b", r"a \mathbin{\operatorname{mod}} b", 2.0 * 0.278 - 2.0 * 0.222);
     // \pmod folds 6mu and the Op mod's thin space before its argument
