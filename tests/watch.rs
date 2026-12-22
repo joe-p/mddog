@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, reason = "a failed step should fail the test")]
+
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
