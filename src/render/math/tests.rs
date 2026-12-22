@@ -50,7 +50,7 @@ fn added_symbols_match_github() {
         ("bowtie", "⋈"),
         ("Join", "⋈"),
         ("coloneqq", "≔"),
-        ("coloneq", "∶−"),
+        ("coloneq", "∶="),
         ("eqqcolon", "≕"),
         ("trianglelefteq", "⊴"),
         ("trianglerighteq", "⊵"),
@@ -352,10 +352,10 @@ fn complete_base_ams_gensymb_and_mathtools_symbols_match_github() {
         ("nleftrightarrow", "↮"),
         ("nLeftrightarrow", "⇎"),
         ("Coloneqq", "⩴"),
-        ("Coloneq", "∷−"),
+        ("Coloneq", "∷="),
         ("Eqqcolon", "=∷"),
-        ("Eqcolon", "−∷"),
-        ("eqcolon", "∹"),
+        ("Eqcolon", "=∷"),
+        ("eqcolon", "=∶"),
         ("colonapprox", "∶≈"),
         ("Colonapprox", "∷≈"),
         ("colonsim", "∶∼"),
@@ -614,4 +614,16 @@ fn class_space_matches_mathjax_texspace() {
     assert_eq!(class_space(AtomClass::Op, AtomClass::Inner, true), 0.0);
     assert_eq!(class_space(AtomClass::Inner, AtomClass::Op, false), thin);
     assert_eq!(class_space(AtomClass::Inner, AtomClass::Op, true), thin);
+    // The Op row and column keep their thin space in scripts.
+    assert_eq!(class_space(AtomClass::Ord, AtomClass::Op, true), thin);
+    assert_eq!(class_space(AtomClass::Close, AtomClass::Op, true), thin);
+    assert_eq!(class_space(AtomClass::Op, AtomClass::Op, true), thin);
+    assert_eq!(class_space(AtomClass::Op, AtomClass::Ord, true), thin);
+    // The Punct row is suppressed in scripts.
+    assert_eq!(class_space(AtomClass::Punct, AtomClass::Ord, false), thin);
+    assert_eq!(class_space(AtomClass::Punct, AtomClass::Ord, true), 0.0);
+    // Pairs with no TeX spacing.
+    assert_eq!(class_space(AtomClass::Bin, AtomClass::Close, false), 0.0);
+    assert_eq!(class_space(AtomClass::Rel, AtomClass::Bin, false), 0.0);
+    assert_eq!(class_space(AtomClass::Open, AtomClass::Ord, false), 0.0);
 }
