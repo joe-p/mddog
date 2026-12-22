@@ -1306,8 +1306,8 @@ fn class_space(l: AtomClass, r: AtomClass, script: bool) -> f32 {
         (Ord | Close | Inner, Bin) | (Bin, Ord | Op | Open | Inner) => (med, false),
         (Ord | Op | Close | Inner, Rel) | (Rel, Ord | Op | Open | Inner) => (thick, false),
         (Punct, Ord | Op | Rel | Open | Close | Punct | Inner) => (thin, false),
-        (Inner, Op) => (thin, true),
-        (Ord | Close | Inner, Inner) | (Inner, Ord | Open | Punct) => (thin, false),
+        (Inner, Op | Inner) => (thin, true),
+        (Ord | Close, Inner) | (Inner, Ord | Open | Punct) => (thin, false),
         (Op, Inner) => (thin, false),
         _ => (0.0, true),
     };

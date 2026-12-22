@@ -646,6 +646,9 @@ fn class_space_matches_mathjax_texspace() {
     assert_eq!(class_space(AtomClass::Op, AtomClass::Inner, true), 0.0);
     assert_eq!(class_space(AtomClass::Inner, AtomClass::Op, false), thin);
     assert_eq!(class_space(AtomClass::Inner, AtomClass::Op, true), thin);
+    // Inner–Inner keeps its thin space in scripts too.
+    assert_eq!(class_space(AtomClass::Inner, AtomClass::Inner, false), thin);
+    assert_eq!(class_space(AtomClass::Inner, AtomClass::Inner, true), thin);
     // The Op row and column keep their thin space in scripts.
     assert_eq!(class_space(AtomClass::Ord, AtomClass::Op, true), thin);
     assert_eq!(class_space(AtomClass::Close, AtomClass::Op, true), thin);
