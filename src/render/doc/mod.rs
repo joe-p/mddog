@@ -447,7 +447,7 @@ impl Builder {
             _ => false,
         });
         let Some(pos) = pos else { return };
-        if !matches!(self.stack[pos].kind, FrameKind::Heading(..)) {
+        if !matches!(self.stack[pos].kind, FrameKind::Heading(..)) && (name != "picture" || self.stack.len() > pos + 1) {
             self.flush();
         }
         while self.stack.len() > pos + 1 {
@@ -529,8 +529,10 @@ impl Builder {
                 }
             },
             FrameKind::Heading(l, id) => {
-                let v = std::mem::take(&mut self.inl);
-                let v = finish_inlines(v, &mut self.links);
+                let mut v = vec![];
+                inline_lines(blocks, &mut v);
+                let tail = std::mem::take(&mut self.inl);
+                inline_line(finish_inlines(tail, &mut self.links), &mut v);
                 let id = if id.is_empty() { slug(&plain(&v)) } else { id };
                 Block::Heading(l, v, id, f.line)
             }
@@ -586,12 +588,13 @@ impl Builder {
                 self.in_summary = true;
                 self.inl.clear();
             }
-            "div" | "p" | "center" | "section" | "article" | "header" | "footer" | "main" | "nav" | "figure" | "figcaption" | "picture" => {
+            "div" | "p" | "center" | "section" | "article" | "header" | "footer" | "main" | "nav" | "figure" | "figcaption" => {
                 self.flush();
                 self.stack.push(frame(FrameKind::Align(html_align(name, attr("align").as_deref()), name.to_string(), html_dir(attr("dir").as_deref()))));
-                if name == "picture" {
-                    self.picture = Some(Pic::Open);
-                }
+            }
+            "picture" => {
+                self.stack.push(frame(FrameKind::Align(None, name.to_string(), None)));
+                self.picture = Some(Pic::Open);
             }
             "source" if matches!(self.picture, Some(Pic::Open)) => {
                 let media = attr("media").map_or(Some(true), |m| scheme::media_matches(&m, self.dark));
@@ -729,6 +732,37 @@ impl Builder {
     fn add_link(&mut self, url: String) -> u32 {
         self.links.push(url);
         self.links.len() as u32
+    }
+}
+
+fn inline_line(v: Vec<Inline>, out: &mut Vec<Inline>) {
+    if v.iter().all(|i| matches!(i, Inline::Soft | Inline::Hard) || matches!(i, Inline::Text(t, _) if t.trim().is_empty())) {
+        return;
+    }
+    if !out.is_empty() && !matches!(out.last(), Some(Inline::Hard)) {
+        out.push(Inline::Hard);
+    }
+    out.extend(v);
+}
+
+fn inline_lines(blocks: Vec<Block>, out: &mut Vec<Inline>) {
+    for b in blocks {
+        match b {
+            Block::Para(v, _) | Block::Text(v, _) | Block::Heading(_, v, ..) => inline_line(v, out),
+            Block::Quote(bs) | Block::Align(_, bs) | Block::Dir { blocks: bs, .. } | Block::Alert { body: bs, .. } => inline_lines(bs, out),
+            Block::Details { summary, open, body, .. } => {
+                inline_line(summary, out);
+                if open {
+                    inline_lines(body, out);
+                }
+            }
+            Block::List { items, .. } => {
+                for it in items {
+                    inline_lines(it.blocks, out);
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -1550,7 +1584,14 @@ impl Builder {
                     b.link.truncate(b.para_links);
                 }
                 TagEnd::Heading(_) => {
-                    let base = slug(&plain(&b.inl));
+                    let mut text = vec![];
+                    for blk in b.top().blocks.clone() {
+                        let mut v = vec![];
+                        inline_lines(vec![blk], &mut v);
+                        text.extend(v);
+                    }
+                    text.extend(b.inl.iter().cloned());
+                    let base = slug(&plain(&text));
                     let n = b.anchors.entry(base.clone()).or_insert(0);
                     let id = if *n > 0 { format!("{base}-{n}") } else { base };
                     *n += 1;

@@ -85,7 +85,8 @@ enum Node {
         sub: Option<Box<Node>>,
     },
     Text(String),
-    Font(u8, Vec<Node>),
+    /// True for `\rm`, `\bf`, `\it` and `\cal`, which hold the rest of the group.
+    Font(u8, Vec<Node>, bool),
     /// `\displaystyle` (true) or `\textstyle` (false) for the rest of the group.
     Style(bool, Vec<Node>),
     /// `\mathrel{…}` and its kin.
@@ -857,7 +858,7 @@ impl Parser {
                             "it" => 5,
                             _ => 3,
                         };
-                        out.push(Node::Font(f, rest));
+                        out.push(Node::Font(f, rest, true));
                         continue;
                     }
                     "displaystyle" | "textstyle" => {
@@ -1004,7 +1005,7 @@ impl Parser {
             "text" | "mbox" | "textrm" | "textnormal" | "textup" => text_node(&self.raw_arg()),
             "textit" | "textbf" => {
                 let t = text_node(&self.raw_arg());
-                Node::Font(if n == "textbf" { 1 } else { 5 }, vec![t])
+                Node::Font(if n == "textbf" { 1 } else { 5 }, vec![t], false)
             }
             "operatorname" => {
                 self.ws();
@@ -1027,7 +1028,7 @@ impl Parser {
                     "mathsf" => 7,
                     _ => 8,
                 };
-                Node::Font(f, vec![self.arg()])
+                Node::Font(f, vec![self.arg()], false)
             }
             "left" => {
                 self.ws();
@@ -1415,8 +1416,8 @@ fn mono(c: char) -> char {
 fn short(n: &Node) -> Option<bool> {
     match n {
         Node::Sym(s, _, _) => Some(s.chars().all(|c| SHORT.contains(c))),
-        Node::Font(2 | 3 | 6, _) => Some(false),
-        Node::Group(v) | Node::Font(_, v) if !v.is_empty() => {
+        Node::Font(2 | 3 | 6, ..) => Some(false),
+        Node::Group(v) | Node::Font(_, v, _) if !v.is_empty() => {
             let all: Option<Vec<bool>> = v.iter().map(short).collect();
             all.map(|a| a.iter().all(|&s| s))
         }
@@ -1463,15 +1464,26 @@ fn bare_padded(n: &Node) -> bool {
     matches!(n, Node::Padded(..))
 }
 
+/// Unpacks style switches and declaration fonts, which are not atoms in TeX and leave the spacing around them alone.
+fn flatten<'n>(v: &'n [Node], st: MathStyle, out: &mut Vec<(&'n Node, MathStyle)>) {
+    for n in v {
+        match n {
+            Node::Style(display, u) => flatten(u, MathStyle { display: *display, ..st }, out),
+            Node::Font(font, u, true) => flatten(u, MathStyle { font: *font, ..st }, out),
+            _ => out.push((n, st)),
+        }
+    }
+}
+
 /// Classes for a list, with TeX's rule that a binary operator with nothing to join is ordinary (`-x`, `(+`).
 /// Spaces are skipped over, and a bare padded atom clears the previous class so a following `-` is unary.
 /// Wrapped padding keeps its wrapper's class for the right-hand neighbour.
-fn classes(v: &[Node]) -> Vec<AtomClass> {
-    let mut c: Vec<AtomClass> = v.iter().map(class_of).collect();
-    let idx: Vec<usize> = (0..v.len()).filter(|&i| !is_space(&v[i])).collect();
+fn classes(v: &[(&Node, MathStyle)]) -> Vec<AtomClass> {
+    let mut c: Vec<AtomClass> = v.iter().map(|(n, _)| class_of(n)).collect();
+    let idx: Vec<usize> = (0..v.len()).filter(|&i| !is_space(v[i].0)).collect();
     let mut prev: Option<AtomClass> = None;
     for &i in &idx {
-        if bare_padded(&v[i]) {
+        if bare_padded(v[i].0) {
             prev = None;
             continue;
         }
@@ -1482,7 +1494,7 @@ fn classes(v: &[Node]) -> Vec<AtomClass> {
     }
     for k in 0..idx.len() {
         let i = idx[k];
-        if bare_padded(&v[i]) {
+        if bare_padded(v[i].0) {
             continue;
         }
         let next = idx.get(k + 1).map(|&j| c[j]);
@@ -1539,7 +1551,9 @@ impl<'a> Layout<'a> {
     fn seq(&mut self, v: &[Node], st: MathStyle) -> MBox {
         let mut out = mbox();
         let mut prev: Option<(AtomClass, bool)> = None;
-        for (n, cls) in v.iter().zip(classes(v)) {
+        let mut flat = vec![];
+        flatten(v, st, &mut flat);
+        for (&(n, st), cls) in flat.iter().zip(classes(&flat)) {
             if !is_space(n) {
                 let padded = padded(n);
                 if let Some((p, prev_padded)) = prev
@@ -1584,7 +1598,7 @@ impl<'a> Layout<'a> {
                 self.text(&out, st, bold, false)
             }
             Node::Group(v) => self.seq(v, st),
-            Node::Font(f, v) => self.seq(v, MathStyle { font: *f, ..st }),
+            Node::Font(f, v, _) => self.seq(v, MathStyle { font: *f, ..st }),
             Node::Style(d, v) => self.seq(v, MathStyle { display: *d, ..st }),
             Node::Class(_, b) => self.node(b, st),
             Node::Text(s) => {

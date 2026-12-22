@@ -28,7 +28,15 @@ fn tiles_follow_the_file() {
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("doc.md");
     std::fs::write(&file, "# one\n\ntext\n").unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_mdd")).env("MDDOG_CACHE_DIR", test_cache()).args(["--headless", "40"]).arg(&file).stdout(Stdio::piped()).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mdd"))
+        .env("MDDOG_CACHE_DIR", test_cache())
+        .env_remove("MDDOG_SCALE")
+        .env_remove("MDDOG_DISPLAY_SCALE")
+        .args(["--headless", "40"])
+        .arg(&file)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
     // A reader thread, so a render that never comes fails the test instead of hanging it.
     let (tx, rx) = std::sync::mpsc::channel();
     let stdout = child.stdout.take().unwrap();
@@ -68,8 +76,16 @@ fn sigusr1_rerenders_with_a_changed_theme_file() {
     std::fs::write(dir.join("mddog/mine.css"), ":root{color-scheme:dark;--mddog-bg:#101010}").unwrap();
     let file = dir.join("doc.md");
     std::fs::write(&file, "# one\n\ntext\n").unwrap();
-    let mut child =
-        Command::new(env!("CARGO_BIN_EXE_mdd")).env("MDDOG_CACHE_DIR", test_cache()).env("XDG_CONFIG_HOME", &dir).args(["--headless", "40"]).arg(&file).stdout(Stdio::piped()).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mdd"))
+        .env("MDDOG_CACHE_DIR", test_cache())
+        .env_remove("MDDOG_SCALE")
+        .env_remove("MDDOG_DISPLAY_SCALE")
+        .env("XDG_CONFIG_HOME", &dir)
+        .args(["--headless", "40"])
+        .arg(&file)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
     let stdout = child.stdout.take().unwrap();
     std::thread::spawn(move || BufReader::new(stdout).lines().map_while(Result::ok).try_for_each(|l| tx.send(l)));
@@ -98,8 +114,16 @@ fn tiles_fit_the_herdr_storage_limit() {
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("doc.md");
     std::fs::write(&file, format!("# long\n\n{}", "line\n\n".repeat(300))).unwrap();
-    let mut child =
-        Command::new(env!("CARGO_BIN_EXE_mdd")).env("MDDOG_CACHE_DIR", test_cache()).args(["--headless", "200"]).arg(&file).env("TERM_PROGRAM", "herdr").stdout(Stdio::piped()).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mdd"))
+        .env("MDDOG_CACHE_DIR", test_cache())
+        .env_remove("MDDOG_SCALE")
+        .env_remove("MDDOG_DISPLAY_SCALE")
+        .args(["--headless", "200"])
+        .arg(&file)
+        .env("TERM_PROGRAM", "herdr")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
     let line = serde_json::from_str::<serde_json::Value>(&BufReader::new(child.stdout.take().unwrap()).lines().next().unwrap().unwrap()).unwrap();
     let sizes: Vec<_> = line["tiles"].as_array().unwrap().iter().map(|t| png_size(t["file"].as_str().unwrap())).collect();
     term(child.id() as i32);
@@ -120,7 +144,7 @@ fn plugin_line(webp: bool) -> serde_json::Value {
     let file = dir.join("doc.md");
     std::fs::write(&file, "# one\n\ntext\n").unwrap();
     let mut c = Command::new(env!("CARGO_BIN_EXE_mdd"));
-    c.env("MDDOG_CACHE_DIR", test_cache()).args(["--headless", "40"]);
+    c.env("MDDOG_CACHE_DIR", test_cache()).env_remove("MDDOG_SCALE").env_remove("MDDOG_DISPLAY_SCALE").args(["--headless", "40"]);
     if webp {
         c.arg("--webp");
     }
@@ -202,6 +226,8 @@ fn headless_ignores_unknown_config_keys_and_theme_tokens_silently() {
     std::fs::write(&file, "# one\n").unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_mdd"))
         .env("MDDOG_CACHE_DIR", test_cache())
+        .env_remove("MDDOG_SCALE")
+        .env_remove("MDDOG_DISPLAY_SCALE")
         .env("XDG_CONFIG_HOME", &dir)
         .args(["--headless", "40", "--"])
         .arg(&file)

@@ -184,7 +184,7 @@ extensions = ["md", "markdown", "qmd"]
 
 ## File list preview
 
-The `[file_list.preview]` table sets where the [file list](/docs/file-list) shows the top of the selected file, and how big it is.
+The `[file_list.preview]` table sets where the [file list](/docs/file-list) previews the selected file, and how big the preview is.
 
 | Key | Default | Description |
 |---|---|---|
@@ -222,7 +222,8 @@ How it works:
 - A key listed under multiple commands will not run
 - To turn a command off, give it an empty list. For example, `edit = []` makes `e` do nothing
 - `Ctrl-c` and `Ctrl-z` can't be remapped
-- `Enter`, `Esc`, the digits, the mouse, and the [file list](/docs/file-list) keep their own keys, and so do:
+- The `preview_` commands scroll the [file list](/docs/file-list)'s preview, separate from the page's keys. They can't use a character key, `Backspace`, `Ctrl-t`, `Ctrl-g`, `Ctrl-u`, or `Ctrl-w`. A list key such as `Down` given to them scrolls the preview while it shows
+- `Enter`, `Esc`, the digits, the mouse, and the rest of the file list keep their own keys, and so do:
   - The find prompt: `Ctrl-u` clears it and `Ctrl-w` deletes a word
   - The link labels: letters pick a label
   - The theme list: the `line_down` and `line_up` keys step, `Space` previews, `Enter` saves, and `Esc` cancels
@@ -261,6 +262,18 @@ When writing custom keys, note that letters are case-sensitive, so `b` and `B` a
 | `reload` | `r` |
 | `help` | `?` |
 | `quit` | `q` |
+| `preview_line_down` | `Ctrl-e` |
+| `preview_line_up` | `Ctrl-y` |
+| `preview_screen_down` | `Ctrl-f` |
+| `preview_screen_up` | `Ctrl-b` |
+
+## Page size
+
+The page follows your terminal's font size, so Cmd-plus and Cmd-minus make it bigger and smaller. To draw it bigger or smaller at every font size, set `MDDOG_SCALE` to a zoom factor. It can be from 0.25 to 4. For example, `MDDOG_SCALE=1.25` draws the page 25% bigger:
+
+```sh
+export MDDOG_SCALE=1.25
+```
 
 ## Font smoothing
 
@@ -277,3 +290,12 @@ To turn it back on:
 ```sh
 defaults delete -g AppleFontSmoothing
 ```
+
+## Environment variables
+
+| Variable | Effect |
+|---|---|
+| `MDDOG_SCALE` | Zooms the page by this factor. See [Page size](#page-size) |
+| `EDITOR` | The editor `e` opens. See [Reload and edit](/docs/reload-and-edit) |
+| `XDG_CONFIG_HOME` | Where the config folder goes: `$XDG_CONFIG_HOME/mddog` instead of `~/.config/mddog` |
+| `XDG_CACHE_HOME` | Where web images are cached on Linux: `$XDG_CACHE_HOME/mddog` instead of `~/.cache/mddog` |

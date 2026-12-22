@@ -539,9 +539,32 @@ fn delimiters_match_mathjax() {
     assert_eq!(delims(r"\left\vert x \right\Vert"), ("|".into(), "‖".into()));
 }
 
+fn classes_of(tex: &str) -> Vec<AtomClass> {
+    let v = parse_all(tex);
+    let st = MathStyle { size: 16.0, display: false, script: false, font: 255 };
+    let mut flat = vec![];
+    flatten(&v, st, &mut flat);
+    classes(&flat)
+}
+
+#[test]
+fn style_switches_keep_the_atom_classes_around_them() {
+    let mut fonts = Fonts::new();
+    let w = |fonts: &mut Fonts, tex: &str| layout(fonts, tex, 16.0, false).w;
+    assert!((w(&mut fonts, "a\\textstyle+b") - w(&mut fonts, "a+b")).abs() < 1e-3);
+    assert!((w(&mut fonts, "a\\textstyle=b") - w(&mut fonts, "a=b")).abs() < 1e-3);
+    assert!((w(&mut fonts, "a\\textstyle\\displaystyle+b") - w(&mut fonts, "a+b")).abs() < 1e-3);
+    // `\rm` changes the glyph widths, so compare only the space the `+` adds.
+    let with = w(&mut fonts, "a\\rm+b") - w(&mut fonts, "a\\rm b");
+    let plain = w(&mut fonts, "a+b") - w(&mut fonts, "a b");
+    assert!((with - plain).abs() < 1e-3);
+    // A style switch before `\bmod` keeps its atom class and still suppresses padding on both sides.
+    assert_eq!(classes_of(r"a\textstyle\bmod -b"), [AtomClass::Ord, AtomClass::Op, AtomClass::Ord, AtomClass::Ord]);
+    assert!((w(&mut fonts, "a\\textstyle\\bmod b") - w(&mut fonts, "a\\bmod b")).abs() < 1e-3);
+}
+
 #[test]
 fn bmod_wrappers_keep_classes_and_demote_following_bin() {
-    let classes_of = |tex: &str| classes(&parse_all(tex));
     assert_eq!(classes_of(r"\bmod -b"), [AtomClass::Op, AtomClass::Ord, AtomClass::Ord]);
     assert_eq!(classes_of(r"a \bmod -b"), [AtomClass::Ord, AtomClass::Op, AtomClass::Ord, AtomClass::Ord]);
     assert_eq!(classes_of(r"(\bmod -b)"), [AtomClass::Open, AtomClass::Op, AtomClass::Ord, AtomClass::Ord, AtomClass::Close]);

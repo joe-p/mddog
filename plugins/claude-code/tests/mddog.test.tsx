@@ -1,5 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
+import type { On } from 'claude-code'
 import { PROTOCOL, type Out, type Tile } from '../hooks/headless'
+import { register } from '../hooks/register'
 import { png, webp } from './headless.fixture'
 
 const PANE = {
@@ -50,6 +52,22 @@ test('/mddog shows the tiles mddog prints and tells the model the file', async (
   expect(await ui.find({ type: 'Text', text: /To scroll|PgUp PgDn/ })).toBeFalsy()
   expect((await ui.find({ type: 'Text', text: /stopped/ }))?.text).toContain('Run /mddog again')
   await ui.unmount()
+})
+
+test('a refused open tool leaves /mddog registered and the session start passed on', async () => {
+  const handlers = new Map<string, Function>()
+  register(((name: string, ...rest: unknown[]) => handlers.set(name, rest.at(-1) as Function)) as unknown as On, {})
+  const commands: string[] = []
+  const logged: string[] = []
+  const $ = {
+    ui: { log: (text: string, o: { to: string }) => logged.push(`${o.to}: ${text}`) },
+    command: { register: async (c: { name: string }) => commands.push(c.name) },
+    tool: { register: () => Promise.reject(new Error('allowedMcpServers (managed): plugins outside policy may not add tools')) },
+  }
+  const passed = await handlers.get('session.start')?.($, { cwd: '/work' }, async () => 'next')
+  expect(passed).toBe('next')
+  expect(commands).toEqual(['mddog'])
+  expect(logged.join('\n')).toContain('debug: mddog: the open tool')
 })
 
 test('the model opens a file in the pane with the open tool', async ($, on) => {

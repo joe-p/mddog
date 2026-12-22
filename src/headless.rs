@@ -69,7 +69,8 @@ pub fn run(file: PathBuf, cols: u16, webp: bool) -> i32 {
         eprintln!("mdd: can't watch {} for changes", term::printable(&file.display().to_string()));
         return 1;
     };
-    let engine = Engine::new(800.0, crate::term::screen::display_scale(), crate::config::font_smoothing());
+    let display = crate::term::screen::display_scale();
+    let engine = Engine::new(800.0, display * crate::term::screen::zoom(), crate::config::font_smoothing());
     let mut shown = crate::appearance::Shown::new(&crate::config::get().themes);
     if let Ok(Some(dark)) = desktop.join() {
         shown.set_host(dark);
@@ -77,7 +78,7 @@ pub fn run(file: PathBuf, cols: u16, webp: bool) -> i32 {
     let scale = engine.scale.get();
     // The desktop pane, which asks for WebP, lays the page out at its own cell, whatever terminal Claude Code was
     // started from.
-    let (cell_w, cell_h) = if webp { ((PANE_CELL.0 * scale) as u32, (PANE_CELL.1 * scale) as u32) } else { cell_size(scale).unwrap_or_else(|| term::fallback_cell(scale)) };
+    let (cell_w, cell_h) = if webp { ((PANE_CELL.0 * display) as u32, (PANE_CELL.1 * display) as u32) } else { cell_size(display).unwrap_or_else(|| term::fallback_cell(display)) };
     let mut r = Renderer { engine, shown, file, dir, scale, cell_w, cell_h, cols: u32::from(cols), round: 0, stamp: None, gone: false, webp };
     let mut swept = false;
     let code = loop {
@@ -222,7 +223,7 @@ impl Renderer {
                     let at = n.min(rows - top);
                     let (y, h) = (f64::from(top * self.cell_h) / self.scale, f64::from(at * self.cell_h) / self.scale);
                     let bmp = self.snapshot(y, h, self.scale)?;
-                    let low = self.snapshot(y, h, (self.scale / 2.0).max(1.0))?;
+                    let low = self.snapshot(y, h, fallback_scale(self.scale))?;
                     encoding.push_back((top, at, s.spawn(move || webp_tile(&bmp, &low, at == 1))));
                     (top, n) = (top + at, WEBP_ROWS);
                     continue;
@@ -298,6 +299,10 @@ struct WebpTile {
     small_height: usize,
 }
 
+fn fallback_scale(scale: f64) -> f64 {
+    (scale / 2.0).max(1.0).min(scale)
+}
+
 /// Encodes a tile and its small copy, or returns `None` when the tile is too big for one `Svg` and `last` (one
 /// row, so it can't be halved) is false.
 fn webp_tile(bmp: &Tile, low: &Tile, last: bool) -> Result<Option<WebpTile>, String> {
@@ -349,6 +354,14 @@ fn webp(t: &Tile, quality: Option<f32>) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fallback_tile_is_never_sharper_than_the_page() {
+        assert_eq!(fallback_scale(2.0), 1.0);
+        assert_eq!(fallback_scale(3.0), 1.5);
+        assert_eq!(fallback_scale(1.0), 1.0);
+        assert_eq!(fallback_scale(0.75), 0.75);
+    }
 
     fn bitmap(width: usize, height: usize, px: impl Fn(usize, usize) -> [u8; 4]) -> Tile {
         let mut rgba = vec![0; width * height * 4];

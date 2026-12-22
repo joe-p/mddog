@@ -45,8 +45,9 @@ fn render(job: &Job) -> Result<(u32, u32), String> {
     if let Some(m) = crate::render::text::missing_fonts() {
         return Err(m.to_string());
     }
-    let scale = term::screen::display_scale();
-    let (cell_w, cell_h) = crate::headless::cell_size(scale).unwrap_or_else(|| term::fallback_cell(scale));
+    let display = term::screen::display_scale();
+    let scale = display * term::screen::zoom();
+    let (cell_w, cell_h) = crate::headless::cell_size(display).unwrap_or_else(|| term::fallback_cell(display));
     let width = u32::from(job.cols) * cell_w;
     let height = u32::from(job.rows) * cell_h;
     if u64::from(width) * u64::from(height) * 4 > MAX_BYTES {

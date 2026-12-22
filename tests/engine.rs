@@ -688,6 +688,42 @@ fn a_picture_keeps_the_alt_width_and_link() {
 }
 
 #[test]
+fn a_picture_is_inline() {
+    use mddog::render::doc::{Block, parse_for};
+    let heading = "<h1>\n  <picture>\n    <source media=\"(prefers-color-scheme: dark)\" srcset=\"dark.svg\">\n    <img alt=\"Logo\" src=\"light.svg\" width=\"400\">\n  </picture>\n</h1>\n";
+    for (dark, want) in [(true, "dark.svg"), (false, "light.svg")] {
+        assert_eq!(imgs(heading, dark), [want], "dark: {dark}");
+        let blocks = parse_for(heading, mddog::render::doc::Callouts::Github, dark).blocks;
+        assert!(matches!(&blocks[..], [Block::Heading(1, is, ..)] if format!("{is:?}").contains(want)), "the heading holds the image: {blocks:?}");
+    }
+    let para = "<p>Before <picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"dark.png\"><img src=\"light.png\"></picture> after</p>\n";
+    let blocks = parse_for(para, mddog::render::doc::Callouts::Github, true).blocks;
+    assert!(matches!(&blocks[..], [Block::Para(is, _)] if format!("{is:?}").contains("dark.png")), "one paragraph around the picture: {blocks:?}");
+}
+
+#[test]
+fn no_tag_drops_what_it_holds() {
+    let tags = ["div", "p", "center", "section", "article", "header", "footer", "main", "nav", "figure", "figcaption", "picture", "details", "span", "a", "b", "em", "code"];
+    let outers = [("<h1>", "</h1>"), ("<h3>", "</h3>"), ("<h6>", "</h6>"), ("<p>", "</p>"), ("<div>", "</div>"), ("<details open><summary>", "</summary>body</details>")];
+    for (open, close) in outers {
+        for tag in tags {
+            let inner = if tag == "details" { "<details><summary>Kept <img src=\"k.png\"></summary>body</details>".to_string() } else { format!("<{tag}>Kept <img src=\"k.png\"></{tag}>") };
+            let md = format!("{open}{inner}{close}\n");
+            let text = format!("{:?}", mddog::render::doc::parse_for(&md, mddog::render::doc::Callouts::Github, false).blocks);
+            assert!(text.contains("Kept") && text.contains("k.png"), "{md}: {text}");
+        }
+    }
+}
+
+#[test]
+fn a_heading_id_covers_its_block_html() {
+    use mddog::render::doc::{Block, parse_for};
+    let blocks = parse_for("# a <div>b</div> c\n\n# c\n", mddog::render::doc::Callouts::Github, false).blocks;
+    let ids: Vec<&str> = blocks.iter().filter_map(|b| if let Block::Heading(_, _, id, _) = b { Some(id.as_str()) } else { None }).collect();
+    assert_eq!(ids, ["a-b-c", "c"], "{blocks:?}");
+}
+
+#[test]
 fn mode_only_images_follow_the_scheme() {
     use mddog::render::doc::{Block, Inline, parse_for};
     let md = "![light](light.png#gh-light-mode-only)\n![dark](dark.png#gh-dark-mode-only)\n";

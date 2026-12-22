@@ -10,9 +10,14 @@ fn dir(name: &str) -> PathBuf {
 }
 
 fn mdd(args: &[&str], file: &Path) -> Output {
+    mdd_zoomed(args, file, "1")
+}
+
+fn mdd_zoomed(args: &[&str], file: &Path, zoom: &str) -> Output {
     Command::new(env!("CARGO_BIN_EXE_mdd"))
         .env("MDDOG_CACHE_DIR", std::env::temp_dir().join("mddog-test-cache"))
-        .env("MDDOG_SCALE", "1")
+        .env("MDDOG_DISPLAY_SCALE", "1")
+        .env("MDDOG_SCALE", zoom)
         .env("XDG_CONFIG_HOME", file.parent().unwrap())
         .args(args)
         .arg(file)
@@ -51,6 +56,22 @@ fn one_screen_at_the_scroll_clamped_to_the_end() {
     assert_eq!((last.width(), last.height()), (40 * cell_w, 10 * cell_h));
     assert_eq!(bound(&mdd(&["--render", o, "--cols", "40", "--rows", "10", "--scroll", &max.to_string()], &file)), (max, max));
     assert_eq!(png(&out), last);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn mddog_scale_zooms_the_page_and_keeps_the_cells() {
+    let d = dir("zoom");
+    let file = d.join("doc.md");
+    std::fs::write(&file, "# top\n\n".to_string() + &"line\n\n".repeat(100)).unwrap();
+    let out = d.join("out.png");
+    let args = ["--render", out.to_str().unwrap(), "--cols", "40", "--rows", "10"];
+    let (_, max) = bound(&mdd(&args, &file));
+    let plain = png(&out);
+    let (_, zoomed_max) = bound(&mdd_zoomed(&args, &file, "2"));
+    let zoomed = png(&out);
+    assert_eq!((zoomed.width(), zoomed.height()), (plain.width(), plain.height()), "the cells keep the screen's size");
+    assert!(zoomed_max > max * 3 / 2, "{zoomed_max} rows at 2x against {max} at 1x");
     let _ = std::fs::remove_dir_all(&d);
 }
 
