@@ -305,7 +305,7 @@ fn symbol(n: &str) -> Option<(&'static str, AtomClass)> {
         "doteqdot" => ("≑", AtomClass::Rel),
         "bowtie" | "Join" => ("⋈", AtomClass::Rel),
         "coloneqq" => ("≔", AtomClass::Rel),
-        "coloneq" => (":−", AtomClass::Rel),
+        "coloneq" => ("∶−", AtomClass::Rel),
         "eqqcolon" => ("≕", AtomClass::Rel),
         "trianglelefteq" => ("⊴", AtomClass::Rel),
         "trianglerighteq" => ("⊵", AtomClass::Rel),
@@ -594,25 +594,25 @@ fn symbol(n: &str) -> Option<(&'static str, AtomClass)> {
         "nRightarrow" => ("⇏", AtomClass::Rel),
         "nleftrightarrow" => ("↮", AtomClass::Rel),
         "nLeftrightarrow" => ("⇎", AtomClass::Rel),
-        // mathtools relation aliases (centered colons use the legacy forms)
+        // mathtools relation aliases: MathJax composes centered thin colons, so these are single-run approximation glyphs
         "Coloneqq" => ("⩴", AtomClass::Rel),
-        "Coloneq" => ("::−", AtomClass::Rel),
-        "Eqqcolon" => ("=::", AtomClass::Rel),
-        "Eqcolon" => ("−::", AtomClass::Rel),
+        "Coloneq" => ("∷−", AtomClass::Rel),
+        "Eqqcolon" => ("=∷", AtomClass::Rel),
+        "Eqcolon" => ("−∷", AtomClass::Rel),
         "eqcolon" => ("∹", AtomClass::Rel),
-        "colonapprox" => (":≈", AtomClass::Rel),
-        "Colonapprox" => ("::≈", AtomClass::Rel),
-        "colonsim" => (":∼", AtomClass::Rel),
-        "Colonsim" => ("::∼", AtomClass::Rel),
+        "colonapprox" => ("∶≈", AtomClass::Rel),
+        "Colonapprox" => ("∷≈", AtomClass::Rel),
+        "colonsim" => ("∶∼", AtomClass::Rel),
+        "Colonsim" => ("∷∼", AtomClass::Rel),
         "dblcolon" => ("∷", AtomClass::Rel),
-        "approxcolon" => ("≈:", AtomClass::Rel),
-        "Approxcolon" => ("≈::", AtomClass::Rel),
-        "simcolon" => ("∼:", AtomClass::Rel),
-        "Simcolon" => ("∼::", AtomClass::Rel),
-        "colondash" => (":−", AtomClass::Rel),
-        "Colondash" => ("::−", AtomClass::Rel),
+        "approxcolon" => ("≈∶", AtomClass::Rel),
+        "Approxcolon" => ("≈∷", AtomClass::Rel),
+        "simcolon" => ("∼∶", AtomClass::Rel),
+        "Simcolon" => ("∼∷", AtomClass::Rel),
+        "colondash" => ("∶−", AtomClass::Rel),
+        "Colondash" => ("∷−", AtomClass::Rel),
         "dashcolon" => ("∹", AtomClass::Rel),
-        "Dashcolon" => ("−::", AtomClass::Rel),
+        "Dashcolon" => ("−∷", AtomClass::Rel),
         "nuparrow" => ("↑\u{338}", AtomClass::Rel),
         "ndownarrow" => ("↓\u{338}", AtomClass::Rel),
         _ => return None,
@@ -1298,7 +1298,7 @@ fn class_space(l: AtomClass, r: AtomClass, script: bool) -> f32 {
 }
 
 /// Letters with no ascender, so an accent over them sits low.
-const SHORT: &str = "acegmnopqrsuvwxyzıȷαγεηικμνοπρστυχωϵϱςϖϰ";
+const SHORT: &str = "acegmnopqrsuvwxyzıȷαγεηικμνοπρστυχωϵϱςϖϰϝ";
 
 /// A tall delimiter drawn as a stroked path. Returns its width.
 fn delim_path(ch: &str, x: f32, top: f32, bot: f32, size: f32) -> Option<(MItem, f32)> {
@@ -1543,7 +1543,7 @@ impl<'a> Layout<'a> {
         match n {
             Node::Sym(s, _, var) => {
                 let bold = matches!(st.font, 1 | 4);
-                if *var && matches!(st.font, 255 | 4 | 5) && s.chars().all(char::is_alphabetic) {
+                if *var && matches!(st.font, 255 | 4 | 5) && s.chars().all(|c| c == '\u{338}' || c.is_alphabetic()) {
                     return self.text(s, st, bold, true);
                 }
                 let out: String = s
@@ -1571,7 +1571,7 @@ impl<'a> Layout<'a> {
             }
             Node::Name(s, _) => self.text(s, MathStyle { font: 0, ..st }, false, false),
             Node::Space(e) => MBox { w: e * st.size, asc: 0.0, desc: 0.0, items: vec![] },
-            Node::ChoiceSpace(display, other) => MBox { w: if st.display && !st.script { *display } else { *other } * st.size, asc: 0.0, desc: 0.0, items: vec![] },
+            Node::ChoiceSpace(display, other) => MBox { w: if st.display { *display } else { *other } * st.size, asc: 0.0, desc: 0.0, items: vec![] },
             Node::Padded(_, pad, inner) => {
                 let p = pad * st.size;
                 let mut out = MBox { w: p, asc: 0.0, desc: 0.0, items: vec![] };

@@ -126,7 +126,7 @@ fn tex_commands_from_the_fixtures_draw() {
         (r"\parallel", "∥"),
         (r"\nparallel", "∦"),
         (r"\coloneqq", "≔"),
-        (r"\coloneq", ":−"),
+        (r"\coloneq", "∶−"),
         (r"\eqqcolon", "≕"),
         (r"\therefore", "∴"),
         (r"\checkmark", "✓"),
@@ -200,7 +200,7 @@ fn tex_commands_from_the_fixtures_draw() {
         (r"\nvdash", "⊬"),
         (r"\nVDash", "⊯"),
         (r"\Coloneqq", "⩴"),
-        (r"\Eqqcolon", "=::"),
+        (r"\Eqqcolon", "=∷"),
         (r"\lmoustache", "⎰"),
         (r"\rmoustache", "⎱"),
         (r"\lgroup", "⟮"),
@@ -275,6 +275,11 @@ fn tex_commands_from_the_fixtures_draw() {
         let v = items(tex);
         assert!(matches!(v.as_slice(), [MItem::Text { f, .. }] if f.style & mddog::render::text::ITALIC != 0), "{tex} should be italic");
     }
+    // \not keeps a letter italic through the combining overlay, while non-letters stay upright
+    let v = items(r"\not x");
+    assert!(matches!(v.as_slice(), [MItem::Text { f, .. }] if f.style & mddog::render::text::ITALIC != 0), "\\not x should be italic");
+    let v = items(r"\not\models");
+    assert!(matches!(v.as_slice(), [MItem::Text { f, .. }] if f.style & mddog::render::text::ITALIC == 0), "\\not\\models should be upright");
     // spacing classes and widths follow GitHub
     let width = |tex: &str, display: bool| mddog::render::math::layout(&mut mddog::render::text::Fonts::new(), tex, 32.0, display).w;
     assert_eq!(width(r"x\triangledown y", false), width(r"x\mathord{\triangledown}y", false));
@@ -327,6 +332,9 @@ fn tex_commands_from_the_fixtures_draw() {
     assert!((pmod_inline - (0.44 + 0.33 + 0.167) * 32.0).abs() < 0.01, "pmod inline: {pmod_inline}");
     let pmod_display = width(r"\pmod p", true) - width("(p)", true) - width(r"\operatorname{mod}", true);
     assert!((pmod_display - (1.0 + 0.33 + 0.167) * 32.0).abs() < 0.01, "pmod display: {pmod_display}");
+    // \displaystyle inside a script keeps \pod's display-style 6mu
+    let script_pod = width(r"x^{\displaystyle\pod{a}}", false) - width(r"x^{\pod{a}}", false);
+    assert!((script_pod - (1.0 - 0.44) * 0.7 * 32.0).abs() < 0.01, "script pod: {script_pod}");
     // \mod has Op spacing on both sides in addition to its kern and trailing 6mu
     let mod_inline = width(r"x \mod b", false) - width("x", false) - width("b", false) - width(r"\operatorname{mod}", false);
     assert!((mod_inline - (0.67 + 0.33 + 2.0 * 0.167) * 32.0).abs() < 0.01, "mod inline: {mod_inline}");
@@ -338,10 +346,12 @@ fn tex_commands_from_the_fixtures_draw() {
     assert_eq!(width(r"(\bmod -b)", false), width(r"(\bmod {-b})", false));
     assert_eq!(width(r"\bmod -b", false), width(r"\bmod {-b}", false));
     assert_eq!(width(r"a \bmod -b", false), width(r"a \bmod {-b}", false));
-    // \hat{\varkappa} sits low like \hat{\kappa}
+    // \hat{\varkappa} and \hat{\digamma} sit low like \hat{\kappa}
     let hat_varkappa = mddog::render::math::layout(&mut mddog::render::text::Fonts::new(), r"\hat{\varkappa}", 32.0, false);
     let hat_kappa = mddog::render::math::layout(&mut mddog::render::text::Fonts::new(), r"\hat{\kappa}", 32.0, false);
     assert!((hat_varkappa.asc - hat_kappa.asc).abs() < 0.01);
+    let hat_digamma = mddog::render::math::layout(&mut mddog::render::text::Fonts::new(), r"\hat{\digamma}", 32.0, false);
+    assert!((hat_digamma.asc - hat_kappa.asc).abs() < 0.01);
     // \mod doesn't swallow the next token, and \bmod acts as a binary operator before unary signs
     assert_eq!(width(r"a \equiv b \mod (-1)", false), width(r"a \equiv b \mod ({-1})", false));
     assert!((width(r"a \equiv b \mod \sin x", false) - width(r"a \equiv b \mod \sin", false) - width("x", false) - 0.167 * 32.0).abs() < 0.01);

@@ -50,7 +50,7 @@ fn added_symbols_match_github() {
         ("bowtie", "⋈"),
         ("Join", "⋈"),
         ("coloneqq", "≔"),
-        ("coloneq", ":−"),
+        ("coloneq", "∶−"),
         ("eqqcolon", "≕"),
         ("trianglelefteq", "⊴"),
         ("trianglerighteq", "⊵"),
@@ -353,23 +353,23 @@ fn complete_base_ams_gensymb_and_mathtools_symbols_match_github() {
         ("nleftrightarrow", "↮"),
         ("nLeftrightarrow", "⇎"),
         ("Coloneqq", "⩴"),
-        ("Coloneq", "::−"),
-        ("Eqqcolon", "=::"),
-        ("Eqcolon", "−::"),
+        ("Coloneq", "∷−"),
+        ("Eqqcolon", "=∷"),
+        ("Eqcolon", "−∷"),
         ("eqcolon", "∹"),
-        ("colonapprox", ":≈"),
-        ("Colonapprox", "::≈"),
-        ("colonsim", ":∼"),
-        ("Colonsim", "::∼"),
+        ("colonapprox", "∶≈"),
+        ("Colonapprox", "∷≈"),
+        ("colonsim", "∶∼"),
+        ("Colonsim", "∷∼"),
         ("dblcolon", "∷"),
-        ("approxcolon", "≈:"),
-        ("Approxcolon", "≈::"),
-        ("simcolon", "∼:"),
-        ("Simcolon", "∼::"),
-        ("colondash", ":−"),
-        ("Colondash", "::−"),
+        ("approxcolon", "≈∶"),
+        ("Approxcolon", "≈∷"),
+        ("simcolon", "∼∶"),
+        ("Simcolon", "∼∷"),
+        ("colondash", "∶−"),
+        ("Colondash", "∷−"),
         ("dashcolon", "∹"),
-        ("Dashcolon", "−::"),
+        ("Dashcolon", "−∷"),
         ("nuparrow", "↑\u{338}"),
         ("ndownarrow", "↓\u{338}"),
     ] {
@@ -411,6 +411,7 @@ fn added_greek_bigops_and_functions_parse() {
         assert!(matches!(parse_all(&format!("\\{name}")).as_slice(), [Node::Sym(s, AtomClass::Ord, false)] if s.as_str() == glyph), "{name}");
     }
     assert_eq!(short(&parse_all(r"\varkappa")[0]), Some(true));
+    assert_eq!(short(&parse_all(r"\digamma")[0]), Some(true));
     for (name, glyph) in [("bigodot", "⨀"), ("bigsqcup", "⨆"), ("biguplus", "⨄"), ("bigvee", "⋁"), ("bigwedge", "⋀"), ("intop", "∫"), ("ointop", "∮")] {
         assert!(matches!(parse_all(&format!("\\{name}")).as_slice(), [Node::BigOp(s, Limits::Display)] if s.as_str() == glyph), "{name}");
     }
