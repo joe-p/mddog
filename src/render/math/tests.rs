@@ -49,9 +49,9 @@ fn added_symbols_match_github() {
         ("doteqdot", "≑"),
         ("bowtie", "⋈"),
         ("Join", "⋈"),
-        ("coloneqq", "≔"),
+        ("coloneqq", "∶="),
         ("coloneq", "∶="),
-        ("eqqcolon", "≕"),
+        ("eqqcolon", "=∶"),
         ("trianglelefteq", "⊴"),
         ("trianglerighteq", "⊵"),
         ("lll", "⋘"),
@@ -351,7 +351,7 @@ fn complete_base_ams_gensymb_and_mathtools_symbols_match_github() {
         ("nRightarrow", "⇏"),
         ("nleftrightarrow", "↮"),
         ("nLeftrightarrow", "⇎"),
-        ("Coloneqq", "⩴"),
+        ("Coloneqq", "∷="),
         ("Coloneq", "∷="),
         ("Eqqcolon", "=∷"),
         ("Eqcolon", "=∷"),
@@ -425,6 +425,8 @@ fn added_greek_bigops_and_functions_parse() {
     assert!(matches!(parse_all(r"\coth").as_slice(), [Node::Name(s, Limits::Side)] if s == "coth"));
     assert!(matches!(parse_all(r"\liminf").as_slice(), [Node::Name(s, Limits::Display)] if s == "lim\u{2009}inf"));
     assert!(matches!(parse_all(r"\limsup").as_slice(), [Node::Name(s, Limits::Display)] if s == "lim\u{2009}sup"));
+    assert!(matches!(parse_all(r"\injlim").as_slice(), [Node::Name(s, Limits::Display)] if s == "inj\u{2009}lim"));
+    assert!(matches!(parse_all(r"\projlim").as_slice(), [Node::Name(s, Limits::Display)] if s == "proj\u{2009}lim"));
 }
 
 #[test]
@@ -432,11 +434,11 @@ fn added_spacing_and_modular_commands_match_github() {
     for (tex, em) in [(r"\space", 0.24), (r"\ ", 0.24), ("~", 0.24), (r"\enspace", 0.5), (r"\thinspace", 0.17), (r"\negthinspace", -0.17), (r"\negmedspace", -0.22), (r"\negthickspace", -0.28)] {
         assert!(matches!(parse_all(tex).as_slice(), [Node::Space(e)] if *e == em), "{tex}");
     }
-    let group = |tex: &str| match parse_all(tex).into_iter().next() {
-        Some(Node::Group(v)) => v,
+    let pod = |tex: &str| match parse_all(tex).into_iter().next() {
+        Some(Node::Pod(v)) => v,
         other => panic!("{tex} parsed as {other:?}"),
     };
-    let g = group(r"\pmod p");
+    let g = pod(r"\pmod p");
     assert_eq!(g.len(), 6);
     assert!(matches!(g[0], Node::ChoiceSpace(d, o) if d == 1.0 && o == 0.44));
     assert!(matches!(&g[1], Node::Sym(s, AtomClass::Open, _) if s == "("));
@@ -445,7 +447,7 @@ fn added_spacing_and_modular_commands_match_github() {
     assert!(matches!(&g[4], Node::Sym(s, AtomClass::Ord, _) if s == "p"));
     assert!(matches!(&g[5], Node::Sym(s, AtomClass::Close, _) if s == ")"));
 
-    let g = group(r"\pod{pq}");
+    let g = pod(r"\pod{pq}");
     assert_eq!(g.len(), 4);
     assert!(matches!(g[0], Node::ChoiceSpace(d, o) if d == 1.0 && o == 0.44));
     assert!(matches!(&g[1], Node::Sym(s, AtomClass::Open, _) if s == "("));
@@ -496,6 +498,7 @@ fn dots_and_implications_match_mathjax() {
     assert_eq!(first(r"\dots b"), ("…".into(), AtomClass::Inner));
     assert_eq!(first(r"\dots +"), ("⋯".into(), AtomClass::Inner));
     assert_eq!(first(r"\dots ="), ("⋯".into(), AtomClass::Inner));
+    assert_eq!(first(r"\dots \not="), ("…".into(), AtomClass::Inner));
     assert_eq!(first(r"\dots \cdot"), ("⋯".into(), AtomClass::Inner));
     for (tex, glyph) in [(r"\implies", "⟹"), (r"\impliedby", "⟸"), (r"\iff", "⟺")] {
         let v = parse_all(tex);
@@ -539,12 +542,16 @@ fn delimiters_match_mathjax() {
     assert_eq!(delims(r"\left\vert x \right\Vert"), ("|".into(), "‖".into()));
 }
 
-fn classes_of(tex: &str) -> Vec<AtomClass> {
+fn class_pairs_of(tex: &str) -> Vec<(AtomClass, AtomClass)> {
     let v = parse_all(tex);
     let st = MathStyle { size: 16.0, display: false, script: false, font: 255 };
     let mut flat = vec![];
     flatten(&v, st, &mut flat);
-    classes(&flat)
+    classes(&flat).into_iter().map(|c| (c.left, c.right)).collect()
+}
+
+fn classes_of(tex: &str) -> Vec<AtomClass> {
+    class_pairs_of(tex).into_iter().map(|(left, _)| left).collect()
 }
 
 #[test]
@@ -565,6 +572,8 @@ fn style_switches_keep_the_atom_classes_around_them() {
 
 #[test]
 fn bmod_wrappers_keep_classes_and_demote_following_bin() {
+    assert_eq!(class_pairs_of(r"\sum\pmod p"), [(AtomClass::Op, AtomClass::Op), (AtomClass::Open, AtomClass::Close)]);
+    assert_eq!(class_pairs_of(r"\pmod p + b"), [(AtomClass::Open, AtomClass::Close), (AtomClass::Bin, AtomClass::Bin), (AtomClass::Ord, AtomClass::Ord)]);
     assert_eq!(classes_of(r"\bmod -b"), [AtomClass::Op, AtomClass::Ord, AtomClass::Ord]);
     assert_eq!(classes_of(r"a \bmod -b"), [AtomClass::Ord, AtomClass::Op, AtomClass::Ord, AtomClass::Ord]);
     assert_eq!(classes_of(r"(\bmod -b)"), [AtomClass::Open, AtomClass::Op, AtomClass::Ord, AtomClass::Ord, AtomClass::Close]);
@@ -646,9 +655,9 @@ fn class_space_matches_mathjax_texspace() {
     assert_eq!(class_space(AtomClass::Op, AtomClass::Inner, true), 0.0);
     assert_eq!(class_space(AtomClass::Inner, AtomClass::Op, false), thin);
     assert_eq!(class_space(AtomClass::Inner, AtomClass::Op, true), thin);
-    // Inner–Inner keeps its thin space in scripts too.
+    // Inner–Inner is a thin space in text style but is suppressed in scripts.
     assert_eq!(class_space(AtomClass::Inner, AtomClass::Inner, false), thin);
-    assert_eq!(class_space(AtomClass::Inner, AtomClass::Inner, true), thin);
+    assert_eq!(class_space(AtomClass::Inner, AtomClass::Inner, true), 0.0);
     // The Op row and column keep their thin space in scripts.
     assert_eq!(class_space(AtomClass::Ord, AtomClass::Op, true), thin);
     assert_eq!(class_space(AtomClass::Close, AtomClass::Op, true), thin);

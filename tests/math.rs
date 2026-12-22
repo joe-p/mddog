@@ -125,9 +125,9 @@ fn tex_commands_from_the_fixtures_draw() {
         (r"\cong", "≅"),
         (r"\parallel", "∥"),
         (r"\nparallel", "∦"),
-        (r"\coloneqq", "≔"),
+        (r"\coloneqq", "∶="),
         (r"\coloneq", "∶="),
-        (r"\eqqcolon", "≕"),
+        (r"\eqqcolon", "=∶"),
         (r"\eqcolon", "=∶"),
         (r"\dashcolon", "−∶"),
         (r"\Coloneq", "∷="),
@@ -203,7 +203,7 @@ fn tex_commands_from_the_fixtures_draw() {
         (r"\Lsh", "↰"),
         (r"\nvdash", "⊬"),
         (r"\nVDash", "⊯"),
-        (r"\Coloneqq", "⩴"),
+        (r"\Coloneqq", "∷="),
         (r"\Eqqcolon", "=∷"),
         (r"\lmoustache", "⎰"),
         (r"\rmoustache", "⎱"),
@@ -227,6 +227,8 @@ fn tex_commands_from_the_fixtures_draw() {
     assert_eq!(texts(&items(r"\coth x")), ["coth", "x"]);
     assert_eq!(texts(&items(r"\liminf x")), ["lim", "inf", "x"]);
     assert_eq!(texts(&items(r"\limsup x")), ["lim", "sup", "x"]);
+    assert_eq!(texts(&items(r"\injlim x")), ["inj", "lim", "x"]);
+    assert_eq!(texts(&items(r"\projlim x")), ["proj", "lim", "x"]);
     for cmd in [r"\sech x", r"\csch x", r"\arcsinh x", r"\arccosh x", r"\arctanh x", r"\arccot x", r"\arcsec x", r"\arccsc x", r"\medspace", r"\thickspace"] {
         let b = mddog::render::math::layout(&mut mddog::render::text::Fonts::new(), cmd, 32.0, false);
         assert_eq!(texts(&b.items)[0], cmd.split(' ').next().unwrap(), "commands GitHub doesn't define stay as source");
@@ -288,9 +290,9 @@ fn tex_commands_from_the_fixtures_draw() {
     assert!(matches!(v.as_slice(), [MItem::Text { f, .. }] if f.style & mddog::render::text::ITALIC == 0), "\\not\\models should be upright");
     // spacing classes and widths follow GitHub
     let width = |tex: &str, display: bool| mddog::render::math::layout(&mut mddog::render::text::Fonts::new(), tex, 32.0, display).w;
-    for (name, tail) in [("liminf", r"\inf"), ("limsup", r"\sup")] {
+    for (name, left, right) in [("liminf", r"\lim", r"\inf"), ("limsup", r"\lim", r"\sup"), ("injlim", r"\operatorname{inj}", r"\lim"), ("projlim", r"\operatorname{proj}", r"\lim")] {
         let cmd = format!(r"\{name}");
-        let gap = width(&cmd, false) - width(r"\lim", false) - width(tail, false);
+        let gap = width(&cmd, false) - width(left, false) - width(right, false);
         assert!((gap - 0.167 * 32.0).abs() < 0.01, "{name} thin space: {gap}");
     }
     assert_eq!(width(r"x\triangledown y", false), width(r"x\mathord{\triangledown}y", false));
@@ -311,8 +313,14 @@ fn tex_commands_from_the_fixtures_draw() {
     assert_eq!(texts(&items(r"\dots, x")), ["…", ",", "x"]);
     assert_eq!(texts(&items(r"\dots + x")), ["⋯", "+", "x"]);
     assert_eq!(texts(&items(r"\dots x")), ["…", "x"]);
+    assert_eq!(texts(&items(r"\dots \not=")), ["…", "≠"]);
     assert!((width(r"x^{\ldots\sin y}", false) - width(r"x^{\ldots{\sin y}}", false) - 0.167 * 0.7 * 32.0).abs() < 0.01);
     assert_eq!(width(r"x^{\sin y\ldots}", false), width(r"x^{\sin y{\ldots}}", false));
+    // Inner–Inner thin space is suppressed in scripts, unlike Inner–Op.
+    let inner_inner_script = width(r"x^{\ldots\ldots}", false) - 2.0 * width(r"x^{\ldots}", false) + width(r"x^{}", false);
+    assert!(inner_inner_script.abs() < 0.01, "Inner-Inner script gap: {inner_inner_script}");
+    let inner_inner_text = width(r"\ldots\ldots", false) - 2.0 * width(r"\ldots", false);
+    assert!((inner_inner_text - 0.167 * 32.0).abs() < 0.01, "Inner-Inner text gap: {inner_inner_text}");
     assert!((width(r"a \implies b", false) - width(r"a \Longrightarrow b", false) - 2.0 * 0.278 * 32.0).abs() < 0.01);
     assert!((width(r"a \iff b", false) - width(r"a \Longleftrightarrow b", false) - 2.0 * 0.278 * 32.0).abs() < 0.01);
 
@@ -364,6 +372,16 @@ fn tex_commands_from_the_fixtures_draw() {
     // \displaystyle inside a script keeps \pod's display-style 6mu
     let script_pod = width(r"x^{\displaystyle\pod{a}}", false) - width(r"x^{\pod{a}}", false);
     assert!((script_pod - (1.0 - 0.44) * 0.7 * 32.0).abs() < 0.01, "script pod: {script_pod}");
+    // \pmod/\pod start with Open (no Op–Ord thin space) and end with Close.
+    for (tex, op) in [(r"\sin\pmod p", r"\sin"), (r"\sum\pmod p", r"\sum")] {
+        let gap = width(tex, false) - width(op, false) - width(r"\pmod p", false);
+        assert!(gap.abs() < 0.01, "{tex} gap: {gap}");
+    }
+    let script_pmod_gap = width(r"x^{\sin\pmod p}", false) - width(r"x^{\sin}", false) - width(r"x^{\pmod p}", false) + width(r"x^{}", false);
+    assert!(script_pmod_gap.abs() < 0.01, "script pmod gap: {script_pmod_gap}");
+    let pod_right = width(r"\pod{p}+b", false) - width(r"\pod{p}", false);
+    let paren_right = width("(p)+b", false) - width("(p)", false);
+    assert!((pod_right - paren_right).abs() < 0.01, "pod right spacing: {pod_right} vs {paren_right}");
     // \mod has Op spacing on both sides in addition to its kern and trailing 6mu
     let mod_inline = width(r"x \mod b", false) - width("x", false) - width("b", false) - width(r"\operatorname{mod}", false);
     assert!((mod_inline - (0.67 + 0.33 + 2.0 * 0.167) * 32.0).abs() < 0.01, "mod inline: {mod_inline}");

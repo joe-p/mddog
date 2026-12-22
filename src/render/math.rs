@@ -41,6 +41,19 @@ enum AtomClass {
     Inner,
 }
 
+/// The atom classes seen by an atom's left and right neighbours. They differ for `\pod`/`\pmod`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct AtomClasses {
+    left: AtomClass,
+    right: AtomClass,
+}
+
+impl AtomClasses {
+    fn uniform(c: AtomClass) -> Self {
+        Self { left: c, right: c }
+    }
+}
+
 /// Where a big operator puts its scripts: beside, above and below in display style, or always above and below.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Limits {
@@ -71,6 +84,9 @@ enum Accent {
 enum Node {
     Sym(String, AtomClass, bool),
     Group(Vec<Node>),
+    /// `\pod`/`\pmod`: a group whose expression starts with `(` (Open) and ends with `)` (Close), so neighbours
+    /// space against those classes rather than a single ordinary class.
+    Pod(Vec<Node>),
     /// `style`: `Some(true)` for `\dfrac`, `Some(false)` for `\tfrac`. `bar` is false for `\binom`.
     Frac {
         num: Box<Node>,
@@ -306,9 +322,6 @@ fn symbol(n: &str) -> Option<(&'static str, AtomClass)> {
         "doteq" => ("≐", AtomClass::Rel),
         "doteqdot" => ("≑", AtomClass::Rel),
         "bowtie" | "Join" => ("⋈", AtomClass::Rel),
-        "coloneqq" => ("≔", AtomClass::Rel),
-        "coloneq" => ("∶=", AtomClass::Rel),
-        "eqqcolon" => ("≕", AtomClass::Rel),
         "trianglelefteq" => ("⊴", AtomClass::Rel),
         "trianglerighteq" => ("⊵", AtomClass::Rel),
         "lll" => ("⋘", AtomClass::Rel),
@@ -596,12 +609,12 @@ fn symbol(n: &str) -> Option<(&'static str, AtomClass)> {
         "nRightarrow" => ("⇏", AtomClass::Rel),
         "nleftrightarrow" => ("↮", AtomClass::Rel),
         "nLeftrightarrow" => ("⇎", AtomClass::Rel),
-        // mathtools relation aliases: MathJax composes centered thin colons, so these are single-run approximation glyphs
-        "Coloneqq" => ("⩴", AtomClass::Rel),
-        "Coloneq" => ("∷=", AtomClass::Rel),
-        "Eqqcolon" => ("=∷", AtomClass::Rel),
-        "Eqcolon" => ("=∷", AtomClass::Rel),
-        "eqcolon" => ("=∶", AtomClass::Rel),
+        // mathtools relation aliases: under MathJax's default options each single/double colon pair expands
+        // identically (\MTThinColon =), so both spellings use the same composed-glyph approximation
+        "coloneq" | "coloneqq" => ("∶=", AtomClass::Rel),
+        "eqcolon" | "eqqcolon" => ("=∶", AtomClass::Rel),
+        "Coloneq" | "Coloneqq" => ("∷=", AtomClass::Rel),
+        "Eqcolon" | "Eqqcolon" => ("=∷", AtomClass::Rel),
         "colonapprox" => ("∶≈", AtomClass::Rel),
         "Colonapprox" => ("∷≈", AtomClass::Rel),
         "colonsim" => ("∶∼", AtomClass::Rel),
@@ -623,11 +636,11 @@ fn symbol(n: &str) -> Option<(&'static str, AtomClass)> {
 
 const FUNCS: &[&str] = &[
     "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "coth", "log", "ln", "lg", "exp", "det", "dim", "gcd", "deg", "max", "min", "sup", "inf", "lim",
-    "limsup", "liminf", "arg", "ker", "hom", "Pr",
+    "limsup", "liminf", "injlim", "projlim", "arg", "ker", "hom", "Pr",
 ];
 
 /// The functions that take limits above and below in display style, as in TeX.
-const LIMIT_FUNCS: &[&str] = &["det", "gcd", "max", "min", "sup", "inf", "lim", "limsup", "liminf", "Pr"];
+const LIMIT_FUNCS: &[&str] = &["det", "gcd", "max", "min", "sup", "inf", "lim", "limsup", "liminf", "injlim", "projlim", "Pr"];
 
 /// The negated form of a relation, for `\not`.
 fn negate(s: &str) -> Option<&'static str> {
@@ -1097,10 +1110,12 @@ impl Parser {
                 } else {
                     self.peeking = true;
                     let save = self.i;
-                    let next = self.atom();
+                    self.ws();
+                    // MathJax's DotsItem commits before `\not` is applied, so `\dots \not=` is `\ldots`.
+                    let next = if self.peek_command().as_deref() == Some("not") { None } else { self.atom() };
                     self.i = save;
                     self.peeking = false;
-                    matches!(next.as_ref().map(class_of), Some(AtomClass::Bin | AtomClass::Rel))
+                    matches!(next.as_ref().map(|n| class_of(n).left), Some(AtomClass::Bin | AtomClass::Rel))
                 };
                 Node::Sym(if cdots { "⋯" } else { "…" }.into(), AtomClass::Inner, false)
             }
@@ -1133,7 +1148,7 @@ impl Parser {
                 }
                 v.push(a);
                 v.push(Node::Sym(")".into(), AtomClass::Close, false));
-                Node::Group(v)
+                Node::Pod(v)
             }
             "bmod" => Node::Padded(AtomClass::Op, 0.278, Box::new(Node::Name("mod".into(), Limits::Side))),
             "mod" => Node::Class(AtomClass::Op, Box::new(Node::Group(vec![Node::ChoiceSpace(1.0, 0.67), Node::Name("mod".into(), Limits::Side), Node::Space(0.33)]))),
@@ -1159,10 +1174,12 @@ impl Parser {
             "LaTeX" => Node::Logo("LaTeX"),
             "KaTeX" => Node::Logo("KaTeX"),
             _ if FUNCS.contains(&n) => {
-                // MathJax defines \liminf and \limsup as `lim&thinsp;inf` / `lim&thinsp;sup`.
+                // MathJax defines these operators as thin-space separated names.
                 let s = match n {
                     "liminf" => "lim\u{2009}inf",
                     "limsup" => "lim\u{2009}sup",
+                    "injlim" => "inj\u{2009}lim",
+                    "projlim" => "proj\u{2009}lim",
                     _ => n,
                 };
                 Node::Name(s.to_string(), if LIMIT_FUNCS.contains(&n) { Limits::Display } else { Limits::Side })
@@ -1297,8 +1314,8 @@ fn shift(b: &mut MBox, dx: f32, dy: f32) {
     }
 }
 
-/// TeX's space between two atom classes, in em. Script style drops all but the thin spaces around operators and
-/// between two Inner atoms.
+/// TeX's space between two atom classes, in em. Script style drops all but the thin spaces entering an operator
+/// from Ord, Close, Op or Inner, and leaving an operator for Ord.
 fn class_space(l: AtomClass, r: AtomClass, script: bool) -> f32 {
     use AtomClass::*;
     let (thin, med, thick) = (0.167, 0.222, 0.278);
@@ -1307,8 +1324,8 @@ fn class_space(l: AtomClass, r: AtomClass, script: bool) -> f32 {
         (Ord | Close | Inner, Bin) | (Bin, Ord | Op | Open | Inner) => (med, false),
         (Ord | Op | Close | Inner, Rel) | (Rel, Ord | Op | Open | Inner) => (thick, false),
         (Punct, Ord | Op | Rel | Open | Close | Punct | Inner) => (thin, false),
-        (Inner, Op | Inner) => (thin, true),
-        (Ord | Close, Inner) | (Inner, Ord | Open | Punct) => (thin, false),
+        (Inner, Op) => (thin, true),
+        (Ord | Close | Inner, Inner) | (Inner, Ord | Open | Punct) => (thin, false),
         (Op, Inner) => (thin, false),
         _ => (0.0, true),
     };
@@ -1427,19 +1444,20 @@ fn short(n: &Node) -> Option<bool> {
     }
 }
 
-fn class_of(n: &Node) -> AtomClass {
+fn class_of(n: &Node) -> AtomClasses {
     match n {
-        Node::Sym(_, c, _) | Node::Class(c, _) | Node::Padded(c, _, _) => *c,
-        Node::BigOp(..) | Node::Name(..) => AtomClass::Op,
+        Node::Pod(_) => AtomClasses { left: AtomClass::Open, right: AtomClass::Close },
+        Node::Sym(_, c, _) | Node::Class(c, _) | Node::Padded(c, _, _) => AtomClasses::uniform(*c),
+        Node::BigOp(..) | Node::Name(..) => AtomClasses::uniform(AtomClass::Op),
         Node::Script { base, .. } => class_of(base),
         // amsmath gives `\overset{!}{=}` the class of its base, braces and all
         Node::Stack { base, .. } => match &**base {
             Node::Group(v) if v.len() == 1 => class_of(&v[0]),
             b => class_of(b),
         },
-        Node::XArrow { .. } => AtomClass::Rel,
-        Node::Delim(..) => AtomClass::Inner,
-        _ => AtomClass::Ord,
+        Node::XArrow { .. } => AtomClasses::uniform(AtomClass::Rel),
+        Node::Delim(..) => AtomClasses::uniform(AtomClass::Inner),
+        _ => AtomClasses::uniform(AtomClass::Ord),
     }
 }
 
@@ -1479,8 +1497,8 @@ fn flatten<'n>(v: &'n [Node], st: MathStyle, out: &mut Vec<(&'n Node, MathStyle)
 /// Classes for a list, with TeX's rule that a binary operator with nothing to join is ordinary (`-x`, `(+`).
 /// Spaces are skipped over, and a bare padded atom clears the previous class so a following `-` is unary.
 /// Wrapped padding keeps its wrapper's class for the right-hand neighbour.
-fn classes(v: &[(&Node, MathStyle)]) -> Vec<AtomClass> {
-    let mut c: Vec<AtomClass> = v.iter().map(|(n, _)| class_of(n)).collect();
+fn classes(v: &[(&Node, MathStyle)]) -> Vec<AtomClasses> {
+    let mut c: Vec<AtomClasses> = v.iter().map(|(n, _)| class_of(n)).collect();
     let idx: Vec<usize> = (0..v.len()).filter(|&i| !is_space(v[i].0)).collect();
     let mut prev: Option<AtomClass> = None;
     for &i in &idx {
@@ -1488,19 +1506,19 @@ fn classes(v: &[(&Node, MathStyle)]) -> Vec<AtomClass> {
             prev = None;
             continue;
         }
-        if c[i] == AtomClass::Bin && prev.is_none_or(|p| matches!(p, AtomClass::Bin | AtomClass::Op | AtomClass::Rel | AtomClass::Open | AtomClass::Punct)) {
-            c[i] = AtomClass::Ord;
+        if c[i].left == AtomClass::Bin && prev.is_none_or(|p| matches!(p, AtomClass::Bin | AtomClass::Op | AtomClass::Rel | AtomClass::Open | AtomClass::Punct)) {
+            c[i] = AtomClasses::uniform(AtomClass::Ord);
         }
-        prev = Some(c[i]);
+        prev = Some(c[i].right);
     }
     for k in 0..idx.len() {
         let i = idx[k];
         if bare_padded(v[i].0) {
             continue;
         }
-        let next = idx.get(k + 1).map(|&j| c[j]);
-        if c[i] == AtomClass::Bin && next.is_none_or(|n| matches!(n, AtomClass::Rel | AtomClass::Close | AtomClass::Punct)) {
-            c[i] = AtomClass::Ord;
+        let next = idx.get(k + 1).map(|&j| c[j].left);
+        if c[i].left == AtomClass::Bin && next.is_none_or(|n| matches!(n, AtomClass::Rel | AtomClass::Close | AtomClass::Punct)) {
+            c[i] = AtomClasses::uniform(AtomClass::Ord);
         }
     }
     c
@@ -1561,10 +1579,10 @@ impl<'a> Layout<'a> {
                     && !padded
                     && !prev_padded
                 {
-                    out.w += class_space(p, cls, st.script) * st.size;
+                    out.w += class_space(p, cls.left, st.script) * st.size;
                 }
                 // A bare padded atom overrides class spacing on both sides; a wrapped one only on its left.
-                prev = Some((cls, bare_padded(n)));
+                prev = Some((cls.right, bare_padded(n)));
             }
             let b = self.node(n, st);
             append(&mut out, b, 0.0);
@@ -1598,7 +1616,7 @@ impl<'a> Layout<'a> {
                 // \mathbf is upright, as MathJax draws it.
                 self.text(&out, st, bold, false)
             }
-            Node::Group(v) => self.seq(v, st),
+            Node::Group(v) | Node::Pod(v) => self.seq(v, st),
             Node::Font(f, v, _) => self.seq(v, MathStyle { font: *f, ..st }),
             Node::Style(d, v) => self.seq(v, MathStyle { display: *d, ..st }),
             Node::Class(_, b) => self.node(b, st),
