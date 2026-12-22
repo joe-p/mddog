@@ -300,6 +300,7 @@ fn tex_commands_from_the_fixtures_draw() {
     assert_eq!(texts(&items(r"\dots, x")), ["…", ",", "x"]);
     assert_eq!(texts(&items(r"\dots + x")), ["⋯", "+", "x"]);
     assert_eq!(texts(&items(r"\dots x")), ["…", "x"]);
+    assert!((width(r"x^{\ldots\sin y}", false) - width(r"x^{\ldots{\sin y}}", false) - 0.167 * 0.7 * 32.0).abs() < 0.01);
     assert!((width(r"a \implies b", false) - width(r"a \Longrightarrow b", false) - 2.0 * 0.278 * 32.0).abs() < 0.01);
     assert!((width(r"a \iff b", false) - width(r"a \Longleftrightarrow b", false) - 2.0 * 0.278 * 32.0).abs() < 0.01);
 

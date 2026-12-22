@@ -510,8 +510,8 @@ fn dots_and_implications_match_mathjax() {
 
 #[test]
 fn long_dots_run_does_not_recurse() {
-    let nodes = parse_all(&r"\dots ".repeat(600));
-    assert_eq!(nodes.len(), 600);
+    let nodes = parse_all(&r"\dots ".repeat(10_000));
+    assert_eq!(nodes.len(), 10_000);
     for n in &nodes {
         assert!(matches!(n, Node::Sym(s, AtomClass::Inner, false) if s == "…"), "{n:?}");
     }
