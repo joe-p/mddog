@@ -153,27 +153,271 @@ fn added_symbols_match_github() {
         ("sharp", "♯"),
         ("measuredangle", "∡"),
         ("sphericalangle", "∢"),
+        ("triangle", "△"),
+        ("ulcorner", "⌜"),
+        ("urcorner", "⌝"),
+        ("llcorner", "⌞"),
+        ("lrcorner", "⌟"),
+        ("vert", "|"),
+        ("Vert", "‖"),
     ] {
         assert_eq!(parsed(&format!("\\{name}")), (glyph.to_string(), AtomClass::Ord), "{name}");
     }
-    assert_eq!(parsed(r"\triangle"), ("△".to_string(), AtomClass::Op));
-    for (name, glyph) in [("lbrack", "["), ("lparen", "("), ("ulcorner", "⌜"), ("llcorner", "⌞")] {
+    for (name, glyph) in [("lbrack", "["), ("lparen", "("), ("lvert", "|"), ("lVert", "‖")] {
         assert_eq!(parsed(&format!("\\{name}")), (glyph.to_string(), AtomClass::Open), "{name}");
     }
-    for (name, glyph) in [("rbrack", "]"), ("rparen", ")"), ("urcorner", "⌝"), ("lrcorner", "⌟")] {
+    for (name, glyph) in [("rbrack", "]"), ("rparen", ")"), ("rvert", "|"), ("rVert", "‖")] {
         assert_eq!(parsed(&format!("\\{name}")), (glyph.to_string(), AtomClass::Close), "{name}");
     }
     assert_eq!(parsed(r"\colon"), (":".to_string(), AtomClass::Punct));
+    assert_eq!(parsed(r"\mid"), ("∣".to_string(), AtomClass::Rel));
+    assert_eq!(parsed(r"\perp"), ("⟂".to_string(), AtomClass::Rel));
+    assert_eq!(parsed(r"\bot"), ("⊥".to_string(), AtomClass::Ord));
+}
+
+#[test]
+fn complete_base_ams_gensymb_and_mathtools_symbols_match_github() {
+    for (name, glyph) in [
+        ("AA", "Å"),
+        ("S", "§"),
+        ("And", "&"),
+        ("bot", "⊥"),
+        ("surd", "√"),
+        ("Arrowvert", "‖"),
+        ("arrowvert", "⏐"),
+        ("bracevert", "⎪"),
+        ("ohm", "Ω"),
+        ("celsius", "℃"),
+        ("perthousand", "‰"),
+        ("micro", "µ"),
+        ("backprime", "‵"),
+        ("blacktriangle", "▴"),
+        ("blacktriangledown", "▾"),
+        ("circledS", "Ⓢ"),
+        ("bigstar", "★"),
+        ("nexists", "∄"),
+        ("diagup", "╱"),
+        ("diagdown", "╲"),
+        ("yen", "¥"),
+        ("circledR", "®"),
+    ] {
+        assert_eq!(parsed(&format!("\\{name}")), (glyph.to_string(), AtomClass::Ord), "{name}");
+    }
+    for (name, glyph) in [
+        ("bigcirc", "◯"),
+        ("blacktriangleleft", "◂"),
+        ("blacktriangleright", "▸"),
+        ("centerdot", "⋅"),
+        ("curlyvee", "⋎"),
+        ("curlywedge", "⋏"),
+        ("diamond", "⋄"),
+        ("divideontimes", "⋇"),
+        ("doublebarwedge", "⩞"),
+        ("doublecap", "⋒"),
+        ("doublecup", "⋓"),
+        ("intercal", "⊺"),
+        ("notChar", "⧸"),
+        ("oslash", "⊘"),
+        ("smallsetminus", "∖"),
+    ] {
+        assert_eq!(parsed(&format!("\\{name}")), (glyph.to_string(), AtomClass::Bin), "{name}");
+    }
+    for (name, glyph) in [
+        ("owns", "∋"),
+        ("lt", "<"),
+        ("gt", ">"),
+        ("smile", "⌣"),
+        ("frown", "⌢"),
+        ("Longleftarrow", "⟸"),
+        ("iddots", "⋰"),
+        ("eqslantless", "⪕"),
+        ("eqslantgtr", "⪖"),
+        ("lessapprox", "⪅"),
+        ("gtrapprox", "⪆"),
+        ("approxeq", "≊"),
+        ("lessdot", "⋖"),
+        ("gtrdot", "⋗"),
+        ("llless", "⋘"),
+        ("gggtr", "⋙"),
+        ("lesseqqgtr", "⪋"),
+        ("gtreqqless", "⪌"),
+        ("Doteq", "≑"),
+        ("eqcirc", "≖"),
+        ("risingdotseq", "≓"),
+        ("circeq", "≗"),
+        ("fallingdotseq", "≒"),
+        ("backsim", "∽"),
+        ("thicksim", "∼"),
+        ("backsimeq", "⋍"),
+        ("thickapprox", "≈"),
+        ("subseteqq", "⫅"),
+        ("supseteqq", "⫆"),
+        ("Subset", "⋐"),
+        ("Supset", "⋑"),
+        ("preccurlyeq", "≼"),
+        ("succcurlyeq", "≽"),
+        ("curlyeqprec", "⋞"),
+        ("curlyeqsucc", "⋟"),
+        ("precsim", "≾"),
+        ("succsim", "≿"),
+        ("precapprox", "⪷"),
+        ("succapprox", "⪸"),
+        ("vartriangleleft", "⊲"),
+        ("lhd", "⊲"),
+        ("vartriangleright", "⊳"),
+        ("rhd", "⊳"),
+        ("unlhd", "⊴"),
+        ("unrhd", "⊵"),
+        ("smallsmile", "⌣"),
+        ("shortmid", "∣"),
+        ("smallfrown", "⌢"),
+        ("shortparallel", "∥"),
+        ("bumpeq", "≏"),
+        ("between", "≬"),
+        ("Bumpeq", "≎"),
+        ("pitchfork", "⋔"),
+        ("varpropto", "∝"),
+        ("backepsilon", "∍"),
+        ("eqsim", "≂"),
+        ("nless", "≮"),
+        ("ngtr", "≯"),
+        ("nleqslant", "⪇"),
+        ("ngeqslant", "⪈"),
+        ("nleqq", "≰"),
+        ("ngeqq", "≱"),
+        ("lneqq", "≨"),
+        ("gneqq", "≩"),
+        ("lvertneqq", "≨"),
+        ("gvertneqq", "≩"),
+        ("lnsim", "⋦"),
+        ("gnsim", "⋧"),
+        ("lnapprox", "⪉"),
+        ("gnapprox", "⪊"),
+        ("npreceq", "⋠"),
+        ("nsucceq", "⋡"),
+        ("precneqq", "⪵"),
+        ("succneqq", "⪶"),
+        ("precnsim", "⋨"),
+        ("succnsim", "⋩"),
+        ("precnapprox", "⪹"),
+        ("succnapprox", "⪺"),
+        ("nsim", "≁"),
+        ("ncong", "≇"),
+        ("nshortmid", "∤"),
+        ("nshortparallel", "∦"),
+        ("nvdash", "⊬"),
+        ("nvDash", "⊭"),
+        ("nVdash", "⊮"),
+        ("nVDash", "⊯"),
+        ("ntriangleleft", "⋪"),
+        ("ntriangleright", "⋫"),
+        ("ntrianglelefteq", "⋬"),
+        ("ntrianglerighteq", "⋭"),
+        ("nsubseteqq", "⊈"),
+        ("nsupseteqq", "⊉"),
+        ("varsubsetneq", "⊊"),
+        ("varsupsetneq", "⊋"),
+        ("subsetneqq", "⫋"),
+        ("supsetneqq", "⫌"),
+        ("varsubsetneqq", "⫋"),
+        ("varsupsetneqq", "⫌"),
+        ("leftrightarrows", "⇆"),
+        ("rightleftarrows", "⇄"),
+        ("Lleftarrow", "⇚"),
+        ("Rrightarrow", "⇛"),
+        ("leftarrowtail", "↢"),
+        ("rightarrowtail", "↣"),
+        ("looparrowleft", "↫"),
+        ("looparrowright", "↬"),
+        ("curvearrowleft", "↶"),
+        ("curvearrowright", "↷"),
+        ("circlearrowleft", "↺"),
+        ("circlearrowright", "↻"),
+        ("Lsh", "↰"),
+        ("Rsh", "↱"),
+        ("upuparrows", "⇈"),
+        ("downdownarrows", "⇊"),
+        ("upharpoonleft", "↿"),
+        ("upharpoonright", "↾"),
+        ("downharpoonleft", "⇃"),
+        ("restriction", "↾"),
+        ("multimap", "⊸"),
+        ("downharpoonright", "⇂"),
+        ("leftrightsquigarrow", "↭"),
+        ("rightsquigarrow", "⇝"),
+        ("leadsto", "⇝"),
+        ("nleftarrow", "↚"),
+        ("nrightarrow", "↛"),
+        ("nLeftarrow", "⇍"),
+        ("nRightarrow", "⇏"),
+        ("nleftrightarrow", "↮"),
+        ("nLeftrightarrow", "⇎"),
+        ("Coloneqq", "⩴"),
+        ("Coloneq", "::−"),
+        ("Eqqcolon", "=::"),
+        ("Eqcolon", "−::"),
+        ("eqcolon", "∹"),
+        ("colonapprox", ":≈"),
+        ("Colonapprox", "::≈"),
+        ("colonsim", ":∼"),
+        ("Colonsim", "::∼"),
+        ("dblcolon", "∷"),
+        ("approxcolon", "≈:"),
+        ("Approxcolon", "≈::"),
+        ("simcolon", "∼:"),
+        ("Simcolon", "∼::"),
+        ("colondash", ":−"),
+        ("Colondash", "::−"),
+        ("dashcolon", "∹"),
+        ("Dashcolon", "−::"),
+        ("nuparrow", "↑\u{338}"),
+        ("ndownarrow", "↓\u{338}"),
+    ] {
+        assert_eq!(parsed(&format!("\\{name}")), (glyph.to_string(), AtomClass::Rel), "{name}");
+    }
+    for (name, glyph) in [("lmoustache", "⎰"), ("lgroup", "⟮")] {
+        assert_eq!(parsed(&format!("\\{name}")), (glyph.to_string(), AtomClass::Open), "{name}");
+    }
+    for (name, glyph) in [("rmoustache", "⎱"), ("rgroup", "⟯")] {
+        assert_eq!(parsed(&format!("\\{name}")), (glyph.to_string(), AtomClass::Close), "{name}");
+    }
+    for (name, glyph) in [("ldotp", "."), ("cdotp", "⋅")] {
+        assert_eq!(parsed(&format!("\\{name}")), (glyph.to_string(), AtomClass::Punct), "{name}");
+    }
 }
 
 #[test]
 fn added_greek_bigops_and_functions_parse() {
-    for (name, glyph) in [("varkappa", "ϰ"), ("digamma", "ϝ"), ("imath", "ı"), ("jmath", "ȷ")] {
+    for (name, glyph) in [("varkappa", "ϰ"), ("digamma", "ϝ"), ("imath", "ı"), ("jmath", "ȷ"), ("omicron", "ο")] {
         assert!(matches!(parse_all(&format!("\\{name}")).as_slice(), [Node::Sym(s, AtomClass::Ord, true)] if s.as_str() == glyph), "{name}");
     }
-    for (name, glyph) in [("bigodot", "⨀"), ("bigsqcup", "⨆"), ("biguplus", "⨄")] {
+    for (name, glyph) in [
+        ("varGamma", "Γ"),
+        ("varDelta", "Δ"),
+        ("varTheta", "Θ"),
+        ("varLambda", "Λ"),
+        ("varXi", "Ξ"),
+        ("varPi", "Π"),
+        ("varSigma", "Σ"),
+        ("varUpsilon", "Υ"),
+        ("varPhi", "Φ"),
+        ("varPsi", "Ψ"),
+        ("varOmega", "Ω"),
+    ] {
+        assert!(matches!(parse_all(&format!("\\{name}")).as_slice(), [Node::Sym(s, AtomClass::Ord, true)] if s.as_str() == glyph), "{name}");
+    }
+    for (name, glyph) in [("Gamma", "Γ"), ("Delta", "Δ"), ("Theta", "Θ"), ("Lambda", "Λ"), ("Xi", "Ξ"), ("Pi", "Π"), ("Sigma", "Σ"), ("Upsilon", "Υ"), ("Phi", "Φ"), ("Psi", "Ψ"), ("Omega", "Ω")]
+    {
+        assert!(matches!(parse_all(&format!("\\{name}")).as_slice(), [Node::Sym(s, AtomClass::Ord, false)] if s.as_str() == glyph), "{name}");
+    }
+    assert_eq!(short(&parse_all(r"\varkappa")[0]), Some(true));
+    for (name, glyph) in [("bigodot", "⨀"), ("bigsqcup", "⨆"), ("biguplus", "⨄"), ("bigvee", "⋁"), ("bigwedge", "⋀"), ("intop", "∫"), ("ointop", "∮")] {
         assert!(matches!(parse_all(&format!("\\{name}")).as_slice(), [Node::BigOp(s, Limits::Display)] if s.as_str() == glyph), "{name}");
     }
+    for (name, glyph) in [("iint", "∬"), ("iiint", "∭"), ("iiiint", "⨌"), ("oint", "∮"), ("oiint", "∯"), ("oiiint", "∰")] {
+        assert!(matches!(parse_all(&format!("\\{name}")).as_slice(), [Node::BigOp(s, Limits::Side)] if s.as_str() == glyph), "{name}");
+    }
+    assert!(matches!(parse_all(r"\smallint").as_slice(), [Node::Sym(s, AtomClass::Op, false)] if s == "∫"));
     assert!(matches!(parse_all(r"\coth").as_slice(), [Node::Name(s, Limits::Side)] if s == "coth"));
 }
 
@@ -188,77 +432,163 @@ fn added_spacing_and_modular_commands_match_github() {
     };
     let g = group(r"\pmod p");
     assert_eq!(g.len(), 6);
-    assert!(matches!(g[0], Node::ChoiceSpace(d, t, s) if d == 1.0 && t == 0.44 && s == 0.44));
+    assert!(matches!(g[0], Node::ChoiceSpace(d, o) if d == 1.0 && o == 0.44));
     assert!(matches!(&g[1], Node::Sym(s, AtomClass::Open, _) if s == "("));
-    assert!(matches!(&g[2], Node::Class(AtomClass::Ord, _)));
+    assert!(matches!(&g[2], Node::Name(s, Limits::Side) if s == "mod"));
     assert!(matches!(g[3], Node::Space(e) if e == 0.33));
     assert!(matches!(&g[4], Node::Sym(s, AtomClass::Ord, _) if s == "p"));
     assert!(matches!(&g[5], Node::Sym(s, AtomClass::Close, _) if s == ")"));
 
     let g = group(r"\pod{pq}");
     assert_eq!(g.len(), 4);
-    assert!(matches!(g[0], Node::ChoiceSpace(d, t, s) if d == 1.0 && t == 0.44 && s == 0.44));
+    assert!(matches!(g[0], Node::ChoiceSpace(d, o) if d == 1.0 && o == 0.44));
     assert!(matches!(&g[1], Node::Sym(s, AtomClass::Open, _) if s == "("));
     assert!(matches!(&g[2], Node::Group(v) if v.len() == 2));
     assert!(matches!(&g[3], Node::Sym(s, AtomClass::Close, _) if s == ")"));
 
     let bmod = parse_all(r"\bmod");
     assert_eq!(bmod.len(), 1);
-    let Node::Class(AtomClass::Bin, inner) = &bmod[0] else {
-        panic!("\\bmod parsed as {bmod:?}");
-    };
-    let Node::Group(g) = &**inner else {
-        panic!("\\bmod inner parsed as {inner:?}");
-    };
-    assert_eq!(g.len(), 3);
-    assert!(matches!(g[0], Node::ChoiceSpace(d, t, s) if d == 0.056 && t == 0.056 && s == 0.278));
-    assert!(matches!(&g[1], Node::Class(AtomClass::Ord, _)));
-    assert!(matches!(g[2], Node::ChoiceSpace(d, t, s) if d == 0.056 && t == 0.056 && s == 0.278));
+    assert!(matches!(&bmod[0], Node::Padded(AtomClass::Bin, pad, inner) if *pad == 0.278 && matches!(&**inner, Node::Name(s, Limits::Side) if s == "mod")));
 
     let v = parse_all(r"\mod b");
     assert_eq!(v.len(), 2);
-    let Node::Group(g) = &v[0] else {
+    let Node::Class(AtomClass::Op, inner) = &v[0] else {
         panic!("\\mod parsed as {v:?}");
     };
+    let Node::Group(g) = &**inner else {
+        panic!("\\mod inner parsed as {inner:?}");
+    };
     assert_eq!(g.len(), 3);
-    assert!(matches!(g[0], Node::ChoiceSpace(d, t, s) if d == 1.0 && t == 0.67 && s == 0.67));
-    assert!(matches!(&g[1], Node::Class(AtomClass::Ord, _)));
+    assert!(matches!(g[0], Node::ChoiceSpace(d, o) if d == 1.0 && o == 0.67));
+    assert!(matches!(&g[1], Node::Name(s, Limits::Side) if s == "mod"));
     assert!(matches!(g[2], Node::Space(e) if e == 0.33));
     assert!(matches!(&v[1], Node::Sym(s, AtomClass::Ord, _) if s == "b"));
 }
 
 #[test]
+fn dots_and_implications_match_mathjax() {
+    for (name, glyph, class) in [
+        ("ldots", "…", AtomClass::Inner),
+        ("cdots", "⋯", AtomClass::Inner),
+        ("vdots", "⋮", AtomClass::Ord),
+        ("ddots", "⋱", AtomClass::Inner),
+        ("iddots", "⋰", AtomClass::Rel),
+        ("dotsc", "…", AtomClass::Inner),
+        ("dotsb", "⋯", AtomClass::Inner),
+        ("dotsm", "⋯", AtomClass::Inner),
+        ("dotsi", "⋯", AtomClass::Inner),
+        ("dotso", "…", AtomClass::Inner),
+    ] {
+        assert_eq!(parsed(&format!("\\{name}")), (glyph.to_string(), class), "{name}");
+    }
+    let first = |tex: &str| match parse_all(tex).into_iter().next() {
+        Some(Node::Sym(s, c, _)) => (s, c),
+        other => panic!("{tex} parsed as {other:?}"),
+    };
+    assert_eq!(first(r"\dots"), ("…".into(), AtomClass::Inner));
+    assert_eq!(first(r"\dots,"), ("…".into(), AtomClass::Inner));
+    assert_eq!(first(r"\dots b"), ("…".into(), AtomClass::Inner));
+    assert_eq!(first(r"\dots +"), ("⋯".into(), AtomClass::Inner));
+    assert_eq!(first(r"\dots ="), ("⋯".into(), AtomClass::Inner));
+    assert_eq!(first(r"\dots \cdot"), ("⋯".into(), AtomClass::Inner));
+    for (tex, glyph) in [(r"\implies", "⟹"), (r"\impliedby", "⟸"), (r"\iff", "⟺")] {
+        let v = parse_all(tex);
+        assert_eq!(v.len(), 1, "{tex}");
+        let Node::Class(AtomClass::Rel, inner) = &v[0] else {
+            panic!("{tex} parsed as {v:?}");
+        };
+        let Node::Group(g) = &**inner else {
+            panic!("{tex} inner parsed as {inner:?}");
+        };
+        assert_eq!(g.len(), 3, "{tex}");
+        assert!(matches!(g[0], Node::Space(e) if e == 0.278), "{tex}");
+        assert!(matches!(&g[1], Node::Sym(s, AtomClass::Rel, false) if s == glyph), "{tex}");
+        assert!(matches!(g[2], Node::Space(e) if e == 0.278), "{tex}");
+    }
+}
+
+#[test]
+fn delimiters_match_mathjax() {
+    let delims = |tex: &str| match parse_all(tex).into_iter().next() {
+        Some(Node::Delim(l, r, _)) => (l, r),
+        other => panic!("{tex} parsed as {other:?}"),
+    };
+    assert_eq!(delims(r"\left\lt x \right\gt"), ("⟨".into(), "⟩".into()));
+    assert_eq!(delims(r"\left< x \right>"), ("⟨".into(), "⟩".into()));
+    assert_eq!(delims(r"\left\lmoustache x \right\rmoustache"), ("⎰".into(), "⎱".into()));
+    assert_eq!(delims(r"\left\lgroup x \right\rgroup"), ("⟮".into(), "⟯".into()));
+    assert_eq!(delims(r"\left\arrowvert x \right\Arrowvert"), ("⏐".into(), "‖".into()));
+    assert_eq!(delims(r"\left\bracevert x \right\bracevert"), ("⎪".into(), "⎪".into()));
+    assert_eq!(delims(r"\left\lvert x \right\rvert"), ("|".into(), "|".into()));
+    assert_eq!(delims(r"\left\lVert x \right\rVert"), ("‖".into(), "‖".into()));
+    assert_eq!(delims(r"\left\vert x \right\Vert"), ("|".into(), "‖".into()));
+}
+
+#[test]
+fn padded_bmod_ignores_wrapper_classes_and_demotes_following_bin() {
+    let classes_of = |tex: &str| classes(&parse_all(tex));
+    assert_eq!(classes_of(r"\bmod -b"), [AtomClass::Bin, AtomClass::Ord, AtomClass::Ord]);
+    assert_eq!(classes_of(r"a \bmod -b"), [AtomClass::Ord, AtomClass::Bin, AtomClass::Ord, AtomClass::Ord]);
+    assert_eq!(classes_of(r"(\bmod -b)"), [AtomClass::Open, AtomClass::Bin, AtomClass::Ord, AtomClass::Ord, AtomClass::Close]);
+    assert_eq!(classes_of(r"a \bmod_i -b"), [AtomClass::Ord, AtomClass::Bin, AtomClass::Ord, AtomClass::Ord]);
+    for tex in [r"a \bmod_i b", r"a \overset{!}{\bmod} b", r"a \mathbin{\bmod} b"] {
+        let v = parse_all(tex);
+        assert!(padded(&v[1]), "{tex} wrapper should still count as padded");
+    }
+}
+
+#[test]
 fn negation_matches_github() {
     for (from, to) in [
+        ("←", "↚"),
+        ("→", "↛"),
+        ("↔", "↮"),
+        ("⇐", "⇍"),
+        ("⇒", "⇏"),
+        ("⇔", "⇎"),
         ("∈", "∉"),
-        ("=", "≠"),
-        ("⊂", "⊄"),
-        ("⊃", "⊅"),
-        ("⊆", "⊈"),
-        ("⊇", "⊉"),
-        ("≡", "≢"),
+        ("∋", "∌"),
+        ("∣", "∤"),
+        ("∥", "∦"),
         ("∼", "≁"),
+        ("~", "≁"),
         ("≃", "≄"),
+        ("≅", "≇"),
         ("≈", "≉"),
+        ("≍", "≭"),
+        ("=", "≠"),
+        ("≡", "≢"),
         ("<", "≮"),
         (">", "≯"),
         ("≤", "≰"),
         ("≥", "≱"),
-        ("∋", "∌"),
-        ("|", "∤"),
-        ("∥", "∦"),
-        ("⊢", "⊬"),
-        ("⊨", "⊭"),
-        ("≅", "≇"),
-        ("≍", "≭"),
+        ("≲", "≴"),
+        ("≳", "≵"),
+        ("≶", "≸"),
+        ("≷", "≹"),
         ("≺", "⊀"),
         ("≻", "⊁"),
+        ("⊂", "⊄"),
+        ("⊃", "⊅"),
+        ("⊆", "⊈"),
+        ("⊇", "⊉"),
+        ("⊢", "⊬"),
+        ("⊨", "⊭"),
+        ("⊩", "⊮"),
+        ("⊫", "⊯"),
+        ("≼", "⋠"),
+        ("≽", "⋡"),
         ("⊑", "⋢"),
         ("⊒", "⋣"),
+        ("⊲", "⋪"),
+        ("⊳", "⋫"),
+        ("⊴", "⋬"),
+        ("⊵", "⋭"),
+        ("∃", "∄"),
     ] {
         assert_eq!(negate(from), Some(to), "{from}");
     }
-    for s in ["⊧", "⪯", "⪰"] {
+    for s in ["⊧", "⪯", "⪰", "|", "⟂"] {
         assert_eq!(negate(s), None, "{s}");
     }
 }

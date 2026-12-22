@@ -94,8 +94,10 @@ enum Node {
     /// Environment, column spec, rows of cells.
     Matrix(String, String, Vec<Vec<Vec<Node>>>),
     Space(f32),
-    /// Space whose width depends on the current style `(display, text, script)`, as `\mathchoice` does.
-    ChoiceSpace(f32, f32, f32),
+    /// Space whose width depends on whether it is in display style `(display, other)`.
+    ChoiceSpace(f32, f32),
+    /// Atom with fixed spacing on both sides (in em), overriding class spacing with neighbours.
+    Padded(AtomClass, f32, Box<Node>),
     Accent(Accent, Box<Node>),
     BigOp(String, Limits),
     Name(String, Limits),
@@ -137,6 +139,7 @@ fn greek(n: &str) -> Option<&'static str> {
         "mu" => "μ",
         "nu" => "ν",
         "xi" => "ξ",
+        "omicron" => "ο",
         "pi" => "π",
         "varpi" => "ϖ",
         "rho" => "ρ",
@@ -153,16 +156,27 @@ fn greek(n: &str) -> Option<&'static str> {
         "psi" => "ψ",
         "omega" => "ω",
         "Gamma" => "Γ",
+        "varGamma" => "Γ",
         "Delta" => "Δ",
+        "varDelta" => "Δ",
         "Theta" => "Θ",
+        "varTheta" => "Θ",
         "Lambda" => "Λ",
+        "varLambda" => "Λ",
         "Xi" => "Ξ",
+        "varXi" => "Ξ",
         "Pi" => "Π",
+        "varPi" => "Π",
         "Sigma" => "Σ",
+        "varSigma" => "Σ",
         "Upsilon" => "Υ",
+        "varUpsilon" => "Υ",
         "Phi" => "Φ",
+        "varPhi" => "Φ",
         "Psi" => "Ψ",
+        "varPsi" => "Ψ",
         "Omega" => "Ω",
+        "varOmega" => "Ω",
         _ => return None,
     })
 }
@@ -182,9 +196,9 @@ fn symbol(n: &str) -> Option<(&'static str, AtomClass)> {
         "to" | "rightarrow" => ("→", AtomClass::Rel),
         "leftarrow" | "gets" => ("←", AtomClass::Rel),
         "leftrightarrow" => ("↔", AtomClass::Rel),
-        "Rightarrow" | "implies" => ("⇒", AtomClass::Rel),
+        "Rightarrow" => ("⇒", AtomClass::Rel),
         "Leftarrow" => ("⇐", AtomClass::Rel),
-        "Leftrightarrow" | "iff" => ("⇔", AtomClass::Rel),
+        "Leftrightarrow" => ("⇔", AtomClass::Rel),
         "mapsto" => ("↦", AtomClass::Rel),
         "in" => ("∈", AtomClass::Rel),
         "notin" => ("∉", AtomClass::Rel),
@@ -222,9 +236,10 @@ fn symbol(n: &str) -> Option<(&'static str, AtomClass)> {
         "aleph" => ("ℵ", AtomClass::Ord),
         "angle" => ("∠", AtomClass::Ord),
         "prime" => ("′", AtomClass::Ord),
-        "ldots" | "dots" | "cdots" => ("…", AtomClass::Ord),
+        "ldots" => ("…", AtomClass::Inner),
+        "cdots" => ("⋯", AtomClass::Inner),
         "vdots" => ("⋮", AtomClass::Ord),
-        "ddots" => ("⋱", AtomClass::Ord),
+        "ddots" => ("⋱", AtomClass::Inner),
         "langle" => ("⟨", AtomClass::Open),
         "rangle" => ("⟩", AtomClass::Close),
         "lbrace" => ("{", AtomClass::Open),
@@ -234,12 +249,15 @@ fn symbol(n: &str) -> Option<(&'static str, AtomClass)> {
         "lceil" => ("⌈", AtomClass::Open),
         "rceil" => ("⌉", AtomClass::Close),
         "vert" => ("|", AtomClass::Ord),
-        "mid" => ("|", AtomClass::Rel),
+        "mid" => ("∣", AtomClass::Rel),
         "nmid" => ("∤", AtomClass::Rel),
-        "Vert" | "lVert" | "rVert" => ("‖", AtomClass::Ord),
-        "lvert" | "rvert" => ("|", AtomClass::Ord),
+        "Vert" => ("‖", AtomClass::Ord),
+        "lVert" => ("‖", AtomClass::Open),
+        "rVert" => ("‖", AtomClass::Close),
+        "lvert" => ("|", AtomClass::Open),
+        "rvert" => ("|", AtomClass::Close),
         "top" => ("⊤", AtomClass::Ord),
-        "perp" => ("⊥", AtomClass::Rel),
+        "perp" => ("⟂", AtomClass::Rel),
         "odot" => ("⊙", AtomClass::Bin),
         "dagger" => ("†", AtomClass::Bin),
         "ddagger" => ("‡", AtomClass::Bin),
@@ -250,8 +268,6 @@ fn symbol(n: &str) -> Option<(&'static str, AtomClass)> {
         "triangleq" => ("≜", AtomClass::Rel),
         "gtrsim" => ("≳", AtomClass::Rel),
         "lesssim" => ("≲", AtomClass::Rel),
-        "bigvee" => ("⋁", AtomClass::Op),
-        "bigwedge" => ("⋀", AtomClass::Op),
         "backslash" => ("\\", AtomClass::Ord),
         "cong" => ("≅", AtomClass::Rel),
         "nleq" => ("≰", AtomClass::Rel),
@@ -346,8 +362,8 @@ fn symbol(n: &str) -> Option<(&'static str, AtomClass)> {
         "circledcirc" => ("⊚", AtomClass::Bin),
         "circleddash" => ("⊝", AtomClass::Bin),
         "bigtriangleup" | "vartriangle" => ("△", AtomClass::Bin),
-        // GitHub/MathJax gives \triangle thin space on both sides, as an operator.
-        "triangle" => ("△", AtomClass::Op),
+        // MathJax defines \triangle in mathchar0mi, so it is an ordinary atom.
+        "triangle" => ("△", AtomClass::Ord),
         "bigtriangledown" => ("▽", AtomClass::Bin),
         "triangledown" => ("▽", AtomClass::Ord),
         "triangleleft" => ("◃", AtomClass::Bin),
@@ -388,11 +404,217 @@ fn symbol(n: &str) -> Option<(&'static str, AtomClass)> {
         "rbrack" => ("]", AtomClass::Close),
         "lparen" => ("(", AtomClass::Open),
         "rparen" => (")", AtomClass::Close),
-        "ulcorner" => ("⌜", AtomClass::Open),
-        "urcorner" => ("⌝", AtomClass::Close),
-        "llcorner" => ("⌞", AtomClass::Open),
-        "lrcorner" => ("⌟", AtomClass::Close),
+        "ulcorner" => ("⌜", AtomClass::Ord),
+        "urcorner" => ("⌝", AtomClass::Ord),
+        "llcorner" => ("⌞", AtomClass::Ord),
+        "lrcorner" => ("⌟", AtomClass::Ord),
         "degree" => ("°", AtomClass::Ord),
+        // Base MathJax: mathchar0mi, mathchar0mo and delimiter symbols.
+        "AA" => ("Å", AtomClass::Ord),
+        "S" => ("§", AtomClass::Ord),
+        "And" => ("&", AtomClass::Ord),
+        "bot" => ("⊥", AtomClass::Ord),
+        "surd" => ("√", AtomClass::Ord),
+        "owns" => ("∋", AtomClass::Rel),
+        "lt" => ("<", AtomClass::Rel),
+        "gt" => (">", AtomClass::Rel),
+        "diamond" => ("⋄", AtomClass::Bin),
+        "oslash" => ("⊘", AtomClass::Bin),
+        "bigcirc" => ("◯", AtomClass::Bin),
+        "smile" => ("⌣", AtomClass::Rel),
+        "frown" => ("⌢", AtomClass::Rel),
+        "notChar" => ("⧸", AtomClass::Bin),
+        "Longleftarrow" => ("⟸", AtomClass::Rel),
+        "smallint" => ("∫", AtomClass::Op),
+        "iddots" => ("⋰", AtomClass::Rel),
+        "dotsc" => ("…", AtomClass::Inner),
+        "dotsb" => ("⋯", AtomClass::Inner),
+        "dotsm" => ("⋯", AtomClass::Inner),
+        "dotsi" => ("⋯", AtomClass::Inner),
+        "dotso" => ("…", AtomClass::Inner),
+        "ldotp" => (".", AtomClass::Punct),
+        "cdotp" => ("⋅", AtomClass::Punct),
+        "lmoustache" => ("⎰", AtomClass::Open),
+        "rmoustache" => ("⎱", AtomClass::Close),
+        "lgroup" => ("⟮", AtomClass::Open),
+        "rgroup" => ("⟯", AtomClass::Close),
+        "arrowvert" => ("⏐", AtomClass::Ord),
+        "Arrowvert" => ("‖", AtomClass::Ord),
+        "bracevert" => ("⎪", AtomClass::Ord),
+        // gensymb
+        "ohm" => ("Ω", AtomClass::Ord),
+        "celsius" => ("℃", AtomClass::Ord),
+        "perthousand" => ("‰", AtomClass::Ord),
+        "micro" => ("µ", AtomClass::Ord),
+        // AMS symbols (mathchar0mi)
+        "backprime" => ("‵", AtomClass::Ord),
+        "blacktriangle" => ("▴", AtomClass::Ord),
+        "blacktriangledown" => ("▾", AtomClass::Ord),
+        "circledS" => ("Ⓢ", AtomClass::Ord),
+        "bigstar" => ("★", AtomClass::Ord),
+        "nexists" => ("∄", AtomClass::Ord),
+        "diagup" => ("╱", AtomClass::Ord),
+        "diagdown" => ("╲", AtomClass::Ord),
+        "yen" => ("¥", AtomClass::Ord),
+        "circledR" => ("®", AtomClass::Ord),
+        // AMS binary operators
+        "smallsetminus" => ("∖", AtomClass::Bin),
+        "doublecap" => ("⋒", AtomClass::Bin),
+        "doublecup" => ("⋓", AtomClass::Bin),
+        "curlywedge" => ("⋏", AtomClass::Bin),
+        "curlyvee" => ("⋎", AtomClass::Bin),
+        "doublebarwedge" => ("⩞", AtomClass::Bin),
+        "centerdot" => ("⋅", AtomClass::Bin),
+        "divideontimes" => ("⋇", AtomClass::Bin),
+        "intercal" => ("⊺", AtomClass::Bin),
+        "blacktriangleleft" => ("◂", AtomClass::Bin),
+        "blacktriangleright" => ("▸", AtomClass::Bin),
+        // AMS relations and aliases
+        "eqslantless" => ("⪕", AtomClass::Rel),
+        "eqslantgtr" => ("⪖", AtomClass::Rel),
+        "lessapprox" => ("⪅", AtomClass::Rel),
+        "gtrapprox" => ("⪆", AtomClass::Rel),
+        "approxeq" => ("≊", AtomClass::Rel),
+        "lessdot" => ("⋖", AtomClass::Rel),
+        "gtrdot" => ("⋗", AtomClass::Rel),
+        "llless" => ("⋘", AtomClass::Rel),
+        "gggtr" => ("⋙", AtomClass::Rel),
+        "lesseqqgtr" => ("⪋", AtomClass::Rel),
+        "gtreqqless" => ("⪌", AtomClass::Rel),
+        "Doteq" => ("≑", AtomClass::Rel),
+        "eqcirc" => ("≖", AtomClass::Rel),
+        "risingdotseq" => ("≓", AtomClass::Rel),
+        "circeq" => ("≗", AtomClass::Rel),
+        "fallingdotseq" => ("≒", AtomClass::Rel),
+        "backsim" => ("∽", AtomClass::Rel),
+        "thicksim" => ("∼", AtomClass::Rel),
+        "backsimeq" => ("⋍", AtomClass::Rel),
+        "thickapprox" => ("≈", AtomClass::Rel),
+        "subseteqq" => ("⫅", AtomClass::Rel),
+        "supseteqq" => ("⫆", AtomClass::Rel),
+        "Subset" => ("⋐", AtomClass::Rel),
+        "Supset" => ("⋑", AtomClass::Rel),
+        "preccurlyeq" => ("≼", AtomClass::Rel),
+        "succcurlyeq" => ("≽", AtomClass::Rel),
+        "curlyeqprec" => ("⋞", AtomClass::Rel),
+        "curlyeqsucc" => ("⋟", AtomClass::Rel),
+        "precsim" => ("≾", AtomClass::Rel),
+        "succsim" => ("≿", AtomClass::Rel),
+        "precapprox" => ("⪷", AtomClass::Rel),
+        "succapprox" => ("⪸", AtomClass::Rel),
+        "vartriangleleft" => ("⊲", AtomClass::Rel),
+        "lhd" => ("⊲", AtomClass::Rel),
+        "vartriangleright" => ("⊳", AtomClass::Rel),
+        "rhd" => ("⊳", AtomClass::Rel),
+        "unlhd" => ("⊴", AtomClass::Rel),
+        "unrhd" => ("⊵", AtomClass::Rel),
+        "smallsmile" => ("⌣", AtomClass::Rel),
+        "shortmid" => ("∣", AtomClass::Rel),
+        "smallfrown" => ("⌢", AtomClass::Rel),
+        "shortparallel" => ("∥", AtomClass::Rel),
+        "bumpeq" => ("≏", AtomClass::Rel),
+        "between" => ("≬", AtomClass::Rel),
+        "Bumpeq" => ("≎", AtomClass::Rel),
+        "pitchfork" => ("⋔", AtomClass::Rel),
+        "varpropto" => ("∝", AtomClass::Rel),
+        "backepsilon" => ("∍", AtomClass::Rel),
+        "eqsim" => ("≂", AtomClass::Rel),
+        // AMS negated relations
+        "nless" => ("≮", AtomClass::Rel),
+        "ngtr" => ("≯", AtomClass::Rel),
+        "nleqslant" => ("⪇", AtomClass::Rel),
+        "ngeqslant" => ("⪈", AtomClass::Rel),
+        "nleqq" => ("≰", AtomClass::Rel),
+        "ngeqq" => ("≱", AtomClass::Rel),
+        "lneqq" => ("≨", AtomClass::Rel),
+        "gneqq" => ("≩", AtomClass::Rel),
+        "lvertneqq" => ("≨", AtomClass::Rel),
+        "gvertneqq" => ("≩", AtomClass::Rel),
+        "lnsim" => ("⋦", AtomClass::Rel),
+        "gnsim" => ("⋧", AtomClass::Rel),
+        "lnapprox" => ("⪉", AtomClass::Rel),
+        "gnapprox" => ("⪊", AtomClass::Rel),
+        "npreceq" => ("⋠", AtomClass::Rel),
+        "nsucceq" => ("⋡", AtomClass::Rel),
+        "precneqq" => ("⪵", AtomClass::Rel),
+        "succneqq" => ("⪶", AtomClass::Rel),
+        "precnsim" => ("⋨", AtomClass::Rel),
+        "succnsim" => ("⋩", AtomClass::Rel),
+        "precnapprox" => ("⪹", AtomClass::Rel),
+        "succnapprox" => ("⪺", AtomClass::Rel),
+        "nsim" => ("≁", AtomClass::Rel),
+        "ncong" => ("≇", AtomClass::Rel),
+        "nshortmid" => ("∤", AtomClass::Rel),
+        "nshortparallel" => ("∦", AtomClass::Rel),
+        "nvdash" => ("⊬", AtomClass::Rel),
+        "nvDash" => ("⊭", AtomClass::Rel),
+        "nVdash" => ("⊮", AtomClass::Rel),
+        "nVDash" => ("⊯", AtomClass::Rel),
+        "ntriangleleft" => ("⋪", AtomClass::Rel),
+        "ntriangleright" => ("⋫", AtomClass::Rel),
+        "ntrianglelefteq" => ("⋬", AtomClass::Rel),
+        "ntrianglerighteq" => ("⋭", AtomClass::Rel),
+        "nsubseteqq" => ("⊈", AtomClass::Rel),
+        "nsupseteqq" => ("⊉", AtomClass::Rel),
+        "varsubsetneq" => ("⊊", AtomClass::Rel),
+        "varsupsetneq" => ("⊋", AtomClass::Rel),
+        "subsetneqq" => ("⫋", AtomClass::Rel),
+        "supsetneqq" => ("⫌", AtomClass::Rel),
+        "varsubsetneqq" => ("⫋", AtomClass::Rel),
+        "varsupsetneqq" => ("⫌", AtomClass::Rel),
+        // AMS arrows and negated arrows
+        "leftrightarrows" => ("⇆", AtomClass::Rel),
+        "rightleftarrows" => ("⇄", AtomClass::Rel),
+        "Lleftarrow" => ("⇚", AtomClass::Rel),
+        "Rrightarrow" => ("⇛", AtomClass::Rel),
+        "leftarrowtail" => ("↢", AtomClass::Rel),
+        "rightarrowtail" => ("↣", AtomClass::Rel),
+        "looparrowleft" => ("↫", AtomClass::Rel),
+        "looparrowright" => ("↬", AtomClass::Rel),
+        "curvearrowleft" => ("↶", AtomClass::Rel),
+        "curvearrowright" => ("↷", AtomClass::Rel),
+        "circlearrowleft" => ("↺", AtomClass::Rel),
+        "circlearrowright" => ("↻", AtomClass::Rel),
+        "Lsh" => ("↰", AtomClass::Rel),
+        "Rsh" => ("↱", AtomClass::Rel),
+        "upuparrows" => ("⇈", AtomClass::Rel),
+        "downdownarrows" => ("⇊", AtomClass::Rel),
+        "upharpoonleft" => ("↿", AtomClass::Rel),
+        "upharpoonright" => ("↾", AtomClass::Rel),
+        "downharpoonleft" => ("⇃", AtomClass::Rel),
+        "restriction" => ("↾", AtomClass::Rel),
+        "multimap" => ("⊸", AtomClass::Rel),
+        "downharpoonright" => ("⇂", AtomClass::Rel),
+        "leftrightsquigarrow" => ("↭", AtomClass::Rel),
+        "rightsquigarrow" => ("⇝", AtomClass::Rel),
+        "leadsto" => ("⇝", AtomClass::Rel),
+        "nleftarrow" => ("↚", AtomClass::Rel),
+        "nrightarrow" => ("↛", AtomClass::Rel),
+        "nLeftarrow" => ("⇍", AtomClass::Rel),
+        "nRightarrow" => ("⇏", AtomClass::Rel),
+        "nleftrightarrow" => ("↮", AtomClass::Rel),
+        "nLeftrightarrow" => ("⇎", AtomClass::Rel),
+        // mathtools relation aliases (centered colons use the legacy forms)
+        "Coloneqq" => ("⩴", AtomClass::Rel),
+        "Coloneq" => ("::−", AtomClass::Rel),
+        "Eqqcolon" => ("=::", AtomClass::Rel),
+        "Eqcolon" => ("−::", AtomClass::Rel),
+        "eqcolon" => ("∹", AtomClass::Rel),
+        "colonapprox" => (":≈", AtomClass::Rel),
+        "Colonapprox" => ("::≈", AtomClass::Rel),
+        "colonsim" => (":∼", AtomClass::Rel),
+        "Colonsim" => ("::∼", AtomClass::Rel),
+        "dblcolon" => ("∷", AtomClass::Rel),
+        "approxcolon" => ("≈:", AtomClass::Rel),
+        "Approxcolon" => ("≈::", AtomClass::Rel),
+        "simcolon" => ("∼:", AtomClass::Rel),
+        "Simcolon" => ("∼::", AtomClass::Rel),
+        "colondash" => (":−", AtomClass::Rel),
+        "Colondash" => ("::−", AtomClass::Rel),
+        "dashcolon" => ("∹", AtomClass::Rel),
+        "Dashcolon" => ("−::", AtomClass::Rel),
+        "nuparrow" => ("↑\u{338}", AtomClass::Rel),
+        "ndownarrow" => ("↓\u{338}", AtomClass::Rel),
         _ => return None,
     })
 }
@@ -408,33 +630,57 @@ const LIMIT_FUNCS: &[&str] = &["det", "gcd", "max", "min", "sup", "inf", "lim", 
 /// The negated form of a relation, for `\not`.
 fn negate(s: &str) -> Option<&'static str> {
     Some(match s {
+        "←" => "↚",
+        "→" => "↛",
+        "↔" => "↮",
+        "⇐" => "⇍",
+        "⇒" => "⇏",
+        "⇔" => "⇎",
         "∈" => "∉",
-        "=" => "≠",
-        "⊂" => "⊄",
-        "⊃" => "⊅",
-        "⊆" => "⊈",
-        "⊇" => "⊉",
-        "≡" => "≢",
-        "∼" => "≁",
+        "∋" => "∌",
+        "∣" => "∤",
+        "∥" => "∦",
+        "∼" | "~" => "≁",
         "≃" => "≄",
+        "≅" => "≇",
         "≈" => "≉",
+        "≍" => "≭",
+        "=" => "≠",
+        "≡" => "≢",
         "<" => "≮",
         ">" => "≯",
         "≤" => "≰",
         "≥" => "≱",
-        "∋" => "∌",
-        "|" => "∤",
-        "∥" => "∦",
-        "⊢" => "⊬",
-        "⊨" => "⊭",
-        "≅" => "≇",
-        "≍" => "≭",
+        "≲" => "≴",
+        "≳" => "≵",
+        "≶" => "≸",
+        "≷" => "≹",
         "≺" => "⊀",
         "≻" => "⊁",
+        "⊂" => "⊄",
+        "⊃" => "⊅",
+        "⊆" => "⊈",
+        "⊇" => "⊉",
+        "⊢" => "⊬",
+        "⊨" => "⊭",
+        "⊩" => "⊮",
+        "⊫" => "⊯",
+        "≼" => "⋠",
+        "≽" => "⋡",
         "⊑" => "⋢",
         "⊒" => "⋣",
+        "⊲" => "⋪",
+        "⊳" => "⋫",
+        "⊴" => "⋬",
+        "⊵" => "⋭",
+        "∃" => "∄",
         _ => return None,
     })
+}
+
+/// A relation with explicit thick space on both sides, as `\implies`, `\impliedby` and `\iff` expand.
+fn spaced_rel(s: &str) -> Node {
+    Node::Class(AtomClass::Rel, Box::new(Node::Group(vec![Node::Space(0.278), Node::Sym(s.into(), AtomClass::Rel, false), Node::Space(0.278)])))
 }
 
 /// Parses a whole TeX string, skipping stray closers.
@@ -730,7 +976,8 @@ impl Parser {
         let name = self.ident();
         let n = name.as_str();
         if let Some(g) = greek(n) {
-            return Node::Sym(g.into(), AtomClass::Ord, !n.chars().next().is_some_and(char::is_uppercase));
+            let var = n.starts_with("var") || !n.chars().next().is_some_and(char::is_uppercase);
+            return Node::Sym(g.into(), AtomClass::Ord, var);
         }
         if let Some((s, c)) = symbol(n) {
             return Node::Sym(s.into(), c, false);
@@ -821,6 +1068,8 @@ impl Parser {
             "sum" => Node::BigOp("∑".into(), Limits::Display),
             "prod" => Node::BigOp("∏".into(), Limits::Display),
             "coprod" => Node::BigOp("∐".into(), Limits::Display),
+            "bigvee" => Node::BigOp("⋁".into(), Limits::Display),
+            "bigwedge" => Node::BigOp("⋀".into(), Limits::Display),
             "bigcup" => Node::BigOp("⋃".into(), Limits::Display),
             "bigcap" => Node::BigOp("⋂".into(), Limits::Display),
             "bigoplus" => Node::BigOp("⨁".into(), Limits::Display),
@@ -829,9 +1078,24 @@ impl Parser {
             "bigsqcup" => Node::BigOp("⨆".into(), Limits::Display),
             "biguplus" => Node::BigOp("⨄".into(), Limits::Display),
             "int" => Node::BigOp("∫".into(), Limits::Side),
+            "intop" => Node::BigOp("∫".into(), Limits::Display),
             "iint" => Node::BigOp("∬".into(), Limits::Side),
             "iiint" => Node::BigOp("∭".into(), Limits::Side),
+            "iiiint" => Node::BigOp("⨌".into(), Limits::Side),
             "oint" => Node::BigOp("∮".into(), Limits::Side),
+            "ointop" => Node::BigOp("∮".into(), Limits::Display),
+            "oiint" => Node::BigOp("∯".into(), Limits::Side),
+            "oiiint" => Node::BigOp("∰".into(), Limits::Side),
+            "implies" => spaced_rel("⟹"),
+            "impliedby" => spaced_rel("⟸"),
+            "iff" => spaced_rel("⟺"),
+            "dots" => {
+                let save = self.i;
+                let next = self.atom();
+                self.i = save;
+                let cdots = matches!(next.as_ref().map(class_of), Some(AtomClass::Bin | AtomClass::Rel));
+                Node::Sym(if cdots { "⋯" } else { "…" }.into(), AtomClass::Inner, false)
+            }
             "quad" => Node::Space(1.0),
             "qquad" => Node::Space(2.0),
             "scriptstyle" | "big" | "Big" | "bigg" | "Bigg" | "bigl" | "bigr" | "Bigl" | "Bigr" | "biggl" | "biggr" | "Biggl" | "Biggr" | "bigm" | "Bigm" | "hline" | "nonumber" | "notag" => {
@@ -854,24 +1118,17 @@ impl Parser {
             "jmath" => Node::Sym("ȷ".into(), AtomClass::Ord, true),
             "pmod" | "pod" => {
                 let a = self.arg();
-                let mut v = vec![Node::ChoiceSpace(1.0, 0.44, 0.44), Node::Sym("(".into(), AtomClass::Open, false)];
+                let mut v = vec![Node::ChoiceSpace(1.0, 0.44), Node::Sym("(".into(), AtomClass::Open, false)];
                 if n == "pmod" {
-                    v.push(Node::Class(AtomClass::Ord, Box::new(Node::Name("mod".into(), Limits::Side))));
+                    v.push(Node::Name("mod".into(), Limits::Side));
                     v.push(Node::Space(0.33));
                 }
                 v.push(a);
                 v.push(Node::Sym(")".into(), AtomClass::Close, false));
                 Node::Group(v)
             }
-            "bmod" => Node::Class(
-                AtomClass::Bin,
-                Box::new(Node::Group(vec![
-                    Node::ChoiceSpace(0.056, 0.056, 0.278),
-                    Node::Class(AtomClass::Ord, Box::new(Node::Name("mod".into(), Limits::Side))),
-                    Node::ChoiceSpace(0.056, 0.056, 0.278),
-                ])),
-            ),
-            "mod" => Node::Group(vec![Node::ChoiceSpace(1.0, 0.67, 0.67), Node::Class(AtomClass::Ord, Box::new(Node::Name("mod".into(), Limits::Side))), Node::Space(0.33)]),
+            "bmod" => Node::Padded(AtomClass::Bin, 0.278, Box::new(Node::Name("mod".into(), Limits::Side))),
+            "mod" => Node::Class(AtomClass::Op, Box::new(Node::Group(vec![Node::ChoiceSpace(1.0, 0.67), Node::Name("mod".into(), Limits::Side), Node::Space(0.33)]))),
             "overset" | "stackrel" | "underset" => {
                 let a = Box::new(self.arg());
                 let base = Box::new(self.arg());
@@ -918,7 +1175,19 @@ impl Parser {
                     };
                 }
                 let n = self.ident();
-                symbol(&n).map(|s| s.0.to_string()).unwrap_or_default()
+                match n.as_str() {
+                    "lt" => "⟨".into(),
+                    "gt" => "⟩".into(),
+                    _ => symbol(&n).map(|s| s.0.to_string()).unwrap_or_default(),
+                }
+            }
+            Some('<') => {
+                self.i += 1;
+                "⟨".into()
+            }
+            Some('>') => {
+                self.i += 1;
+                "⟩".into()
             }
             Some(c) => {
                 self.i += 1;
@@ -1029,7 +1298,7 @@ fn class_space(l: AtomClass, r: AtomClass, script: bool) -> f32 {
 }
 
 /// Letters with no ascender, so an accent over them sits low.
-const SHORT: &str = "acegmnopqrsuvwxyzıȷαγεηικμνοπρστυχωϵϱςϖ";
+const SHORT: &str = "acegmnopqrsuvwxyzıȷαγεηικμνοπρστυχωϵϱςϖϰ";
 
 /// A tall delimiter drawn as a stroked path. Returns its width.
 fn delim_path(ch: &str, x: f32, top: f32, bot: f32, size: f32) -> Option<(MItem, f32)> {
@@ -1142,7 +1411,7 @@ fn short(n: &Node) -> Option<bool> {
 
 fn class_of(n: &Node) -> AtomClass {
     match n {
-        Node::Sym(_, c, _) | Node::Class(c, _) => *c,
+        Node::Sym(_, c, _) | Node::Class(c, _) | Node::Padded(c, _, _) => *c,
         Node::BigOp(..) | Node::Name(..) => AtomClass::Op,
         Node::Script { base, .. } => class_of(base),
         // amsmath gives `\overset{!}{=}` the class of its base, braces and all
@@ -1160,21 +1429,43 @@ fn is_space(n: &Node) -> bool {
     matches!(n, Node::Space(_) | Node::ChoiceSpace(..))
 }
 
+/// Whether a node carries `\bmod`'s fixed padding, looking through script, class, stack and single-atom group wrappers.
+fn padded(n: &Node) -> bool {
+    match n {
+        Node::Padded(..) => true,
+        Node::Script { base, .. } | Node::Class(_, base) | Node::Stack { base, .. } => padded(base),
+        Node::Group(v) => {
+            let mut atoms = v.iter().filter(|n| !is_space(n));
+            matches!((atoms.next(), atoms.next()), (Some(only), None) if padded(only))
+        }
+        _ => false,
+    }
+}
+
 /// Classes for a list, with TeX's rule that a binary operator with nothing to join is ordinary (`-x`, `(+`).
-/// Spaces are skipped over.
+/// Spaces are skipped over, and a padded atom has no class for its neighbours, so a following `-` is unary.
 fn classes(v: &[Node]) -> Vec<AtomClass> {
     let mut c: Vec<AtomClass> = v.iter().map(class_of).collect();
     let idx: Vec<usize> = (0..v.len()).filter(|&i| !is_space(&v[i])).collect();
-    for k in 0..idx.len() {
-        let prev = k.checked_sub(1).map(|p| c[idx[p]]);
-        if c[idx[k]] == AtomClass::Bin && prev.is_none_or(|p| matches!(p, AtomClass::Bin | AtomClass::Op | AtomClass::Rel | AtomClass::Open | AtomClass::Punct)) {
-            c[idx[k]] = AtomClass::Ord;
+    let mut prev: Option<AtomClass> = None;
+    for &i in &idx {
+        if padded(&v[i]) {
+            prev = None;
+            continue;
         }
+        if c[i] == AtomClass::Bin && prev.is_none_or(|p| matches!(p, AtomClass::Bin | AtomClass::Op | AtomClass::Rel | AtomClass::Open | AtomClass::Punct)) {
+            c[i] = AtomClass::Ord;
+        }
+        prev = Some(c[i]);
     }
     for k in 0..idx.len() {
+        let i = idx[k];
+        if padded(&v[i]) {
+            continue;
+        }
         let next = idx.get(k + 1).map(|&j| c[j]);
-        if c[idx[k]] == AtomClass::Bin && next.is_none_or(|n| matches!(n, AtomClass::Rel | AtomClass::Close | AtomClass::Punct)) {
-            c[idx[k]] = AtomClass::Ord;
+        if c[i] == AtomClass::Bin && next.is_none_or(|n| matches!(n, AtomClass::Rel | AtomClass::Close | AtomClass::Punct)) {
+            c[i] = AtomClass::Ord;
         }
     }
     c
@@ -1225,13 +1516,17 @@ impl<'a> Layout<'a> {
 
     fn seq(&mut self, v: &[Node], st: MathStyle) -> MBox {
         let mut out = mbox();
-        let mut prev: Option<AtomClass> = None;
+        let mut prev: Option<(AtomClass, bool)> = None;
         for (n, cls) in v.iter().zip(classes(v)) {
             if !is_space(n) {
-                if let Some(p) = prev {
+                let padded = padded(n);
+                if let Some((p, prev_padded)) = prev
+                    && !padded
+                    && !prev_padded
+                {
                     out.w += class_space(p, cls, st.script) * st.size;
                 }
-                prev = Some(cls);
+                prev = Some((cls, padded));
             }
             let b = self.node(n, st);
             append(&mut out, b, 0.0);
@@ -1276,18 +1571,15 @@ impl<'a> Layout<'a> {
             }
             Node::Name(s, _) => self.text(s, MathStyle { font: 0, ..st }, false, false),
             Node::Space(e) => MBox { w: e * st.size, asc: 0.0, desc: 0.0, items: vec![] },
-            Node::ChoiceSpace(display, text, script) => MBox {
-                w: if st.script {
-                    *script
-                } else if st.display {
-                    *display
-                } else {
-                    *text
-                } * st.size,
-                asc: 0.0,
-                desc: 0.0,
-                items: vec![],
-            },
+            Node::ChoiceSpace(display, other) => MBox { w: if st.display && !st.script { *display } else { *other } * st.size, asc: 0.0, desc: 0.0, items: vec![] },
+            Node::Padded(_, pad, inner) => {
+                let p = pad * st.size;
+                let mut out = MBox { w: p, asc: 0.0, desc: 0.0, items: vec![] };
+                let b = self.node(inner, st);
+                append(&mut out, b, 0.0);
+                out.w += p;
+                out
+            }
             Node::Frac { num, den, style, bar } => {
                 let big = style.unwrap_or(st.display);
                 let s2 = MathStyle { size: st.size * if big { 1.0 } else { 0.8 }, display: false, script: st.script || !big, ..st };

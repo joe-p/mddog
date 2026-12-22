@@ -147,12 +147,80 @@ fn tex_commands_from_the_fixtures_draw() {
         (r"\colon", ":"),
         (r"\varkappa", "ϰ"),
         (r"\digamma", "ϝ"),
+        (r"\varGamma", "Γ"),
+        (r"\varOmega", "Ω"),
+        (r"\omicron", "ο"),
+        (r"\bot", "⊥"),
+        (r"\perp", "⟂"),
+        (r"\mid", "∣"),
+        (r"\owns", "∋"),
+        (r"\lt", "<"),
+        (r"\gt", ">"),
+        (r"\surd", "√"),
+        (r"\smallint", "∫"),
+        (r"\intop", "∫"),
+        (r"\ointop", "∮"),
+        (r"\oiint", "∯"),
+        (r"\oiiint", "∰"),
+        (r"\iiiint", "⨌"),
+        (r"\diamond", "⋄"),
+        (r"\oslash", "⊘"),
+        (r"\bigcirc", "◯"),
+        (r"\smile", "⌣"),
+        (r"\frown", "⌢"),
+        (r"\And", "&"),
+        (r"\S", "§"),
+        (r"\Longleftarrow", "⟸"),
+        (r"\cdots", "⋯"),
+        (r"\dotsb", "⋯"),
+        (r"\dotsm", "⋯"),
+        (r"\dotsi", "⋯"),
+        (r"\dotsc", "…"),
+        (r"\dotso", "…"),
+        (r"\ldotp", "."),
+        (r"\cdotp", "⋅"),
+        (r"\iddots", "⋰"),
+        (r"\backprime", "‵"),
+        (r"\nexists", "∄"),
+        (r"\smallsetminus", "∖"),
+        (r"\doublecap", "⋒"),
+        (r"\doublecup", "⋓"),
+        (r"\llless", "⋘"),
+        (r"\gggtr", "⋙"),
+        (r"\unlhd", "⊴"),
+        (r"\unrhd", "⊵"),
+        (r"\varsubsetneq", "⊊"),
+        (r"\varsupsetneq", "⊋"),
+        (r"\nleqslant", "⪇"),
+        (r"\ngeqslant", "⪈"),
+        (r"\Doteq", "≑"),
+        (r"\eqcirc", "≖"),
+        (r"\curvearrowleft", "↶"),
+        (r"\Lsh", "↰"),
+        (r"\nvdash", "⊬"),
+        (r"\nVDash", "⊯"),
+        (r"\Coloneqq", "⩴"),
+        (r"\Eqqcolon", "=::"),
+        (r"\lmoustache", "⎰"),
+        (r"\rmoustache", "⎱"),
+        (r"\lgroup", "⟮"),
+        (r"\rgroup", "⟯"),
+        (r"\arrowvert", "⏐"),
+        (r"\Arrowvert", "‖"),
+        (r"\bracevert", "⎪"),
+        (r"\ohm", "Ω"),
+        (r"\celsius", "℃"),
+        (r"\perthousand", "‰"),
+        (r"\micro", "µ"),
+        (r"\implies", "⟹"),
+        (r"\impliedby", "⟸"),
+        (r"\iff", "⟺"),
         (r"\degree", "°"),
     ] {
         assert_eq!(texts(&items(tex)), [sym], "{tex}");
     }
-    assert!(!texts(&items(r"\bigodot_{i} a_i")).iter().any(|t| t.starts_with('\\')));
-    assert!(!texts(&items(r"\coth x")).iter().any(|t| t.starts_with('\\')));
+    assert_eq!(texts(&items(r"\bigodot_{i} a_i")), ["⨀", "i", "a", "i"]);
+    assert_eq!(texts(&items(r"\coth x")), ["coth", "x"]);
     for cmd in [r"\sech x", r"\csch x", r"\arcsinh x", r"\arccosh x", r"\arctanh x", r"\arccot x", r"\arcsec x", r"\arccsc x", r"\medspace", r"\thickspace"] {
         let b = mddog::render::math::layout(&mut mddog::render::text::Fonts::new(), cmd, 32.0, false);
         assert_eq!(texts(&b.items)[0], cmd.split(' ').next().unwrap(), "commands GitHub doesn't define stay as source");
@@ -170,9 +238,29 @@ fn tex_commands_from_the_fixtures_draw() {
         (r"\not\succeq", "⪰\u{338}"),
         (r"\not\models", "⊧\u{338}"),
         (r"\not\vDash", "⊭"),
+        (r"\not\Vdash", "⊮"),
+        (r"\not\trianglelefteq", "⋬"),
+        (r"\not\trianglerighteq", "⋭"),
+        (r"\not\lessgtr", "≸"),
+        (r"\not\gtrless", "≹"),
+        (r"\not\leftarrow", "↚"),
+        (r"\not\rightarrow", "↛"),
+        (r"\not\leftrightarrow", "↮"),
+        (r"\not\Leftarrow", "⇍"),
+        (r"\not\Rightarrow", "⇏"),
+        (r"\not\Leftrightarrow", "⇎"),
+        (r"\not\exists", "∄"),
+        (r"\not\mid", "∤"),
+        (r"\not\lesssim", "≴"),
+        (r"\not\gtrsim", "≵"),
+        (r"\not\preccurlyeq", "⋠"),
+        (r"\not\succcurlyeq", "⋡"),
+        (r"\not\vartriangleleft", "⋪"),
+        (r"\not\vartriangleright", "⋫"),
     ] {
         assert_eq!(texts(&items(tex)), [sym], "{tex}");
     }
+    assert_eq!(texts(&items(r"\not|")), ["|\u{338}"]);
     assert_eq!(texts(&items(r"a \equiv 0 \pmod p")), ["a", "≡", "0", "(", "mod", "p", ")"]);
     assert_eq!(texts(&items(r"a \equiv 0 \pmod{pq}")), ["a", "≡", "0", "(", "mod", "p", "q", ")"]);
     assert_eq!(texts(&items(r"a \bmod b")), ["a", "mod", "b"]);
@@ -193,8 +281,22 @@ fn tex_commands_from_the_fixtures_draw() {
     assert_ne!(width(r"x\triangledown y", false), width(r"x\bigtriangledown y", false));
     assert_eq!(width(r"x\bigtriangledown y", false), width(r"x\mathbin{\bigtriangledown}y", false));
     assert_eq!(width(r"x\therefore y", false), width(r"x\mathrel{\therefore}y", false));
-    assert_eq!(width(r"x\triangle y", false), width(r"x\mathop{\triangle}y", false));
+    assert_eq!(width(r"x\triangle y", false), width(r"x\mathord{\triangle}y", false));
     assert_ne!(width(r"x\triangle y", false), width(r"x\bigtriangleup y", false));
+    assert_eq!(width(r"x\mid y", false), width(r"x\mathrel{\mid}y", false));
+    assert_eq!(width(r"x\perp y", false), width(r"x\mathrel{\perp}y", false));
+    assert_eq!(width(r"x\bot y", false), width(r"x\mathord{\bot}y", false));
+    assert_eq!(texts(&items(r"\left\lt x \right\gt")), ["⟨", "x", "⟩"]);
+    assert_eq!(texts(&items(r"\left< x \right>")), ["⟨", "x", "⟩"]);
+    assert_eq!(texts(&items(r"\left\lmoustache x \right\rmoustache")), ["⎰", "x", "⎱"]);
+    assert_eq!(texts(&items(r"\left\lgroup x \right\rgroup")), ["⟮", "x", "⟯"]);
+    assert_eq!(texts(&items(r"\left\lvert x \right\rvert")), ["|", "x", "|"]);
+    assert_eq!(texts(&items(r"\left\lVert x \right\rVert")), ["‖", "x", "‖"]);
+    assert_eq!(texts(&items(r"\dots, x")), ["…", ",", "x"]);
+    assert_eq!(texts(&items(r"\dots + x")), ["⋯", "+", "x"]);
+    assert_eq!(texts(&items(r"\dots x")), ["…", "x"]);
+    assert!((width(r"a \implies b", false) - width(r"a \Longrightarrow b", false) - 2.0 * 0.278 * 32.0).abs() < 0.01);
+    assert!((width(r"a \iff b", false) - width(r"a \Longleftrightarrow b", false) - 2.0 * 0.278 * 32.0).abs() < 0.01);
 
     let gap = |cmd: &str, em: f32| {
         let got = width(&format!("a{cmd} b"), false) - width("a", false) - width("b", false);
@@ -208,10 +310,41 @@ fn tex_commands_from_the_fixtures_draw() {
     assert!((delta(r"a\equiv 0\pod{pq}") - 0.56 * 32.0).abs() < 0.01);
     assert!((delta(r"a\mod b") - 0.33 * 32.0).abs() < 0.01);
     assert_eq!(width(r"a\bmod b", true), width(r"a\bmod b", false));
+    // \bmod keeps 5/18em padding on both sides, overriding class spacing even through wrappers
+    let bmod_pad = |actual: &str, base: &str, em: f32| {
+        let got = width(actual, false) - width(base, false);
+        assert!((got - em * 32.0).abs() < 0.01, "{actual} vs {base}: got {got}, want {}", em * 32.0);
+    };
+    bmod_pad(r"a \bmod b", r"a\operatorname{mod}b", 2.0 * 0.278 - 2.0 * 0.167);
+    bmod_pad(r"\bmod b", r"\operatorname{mod}b", 2.0 * 0.278 - 0.167);
+    bmod_pad(r"(\bmod b)", r"(\operatorname{mod}b)", 2.0 * 0.278 - 0.167);
+    bmod_pad(r"x^{a \bmod b}", r"x^{a\operatorname{mod}b}", (2.0 * 0.278 - 2.0 * 0.167) * 0.7);
+    bmod_pad(r"a \bmod_i b", r"a\operatorname{mod}_i b", 2.0 * 0.278 - 2.0 * 0.167);
+    bmod_pad(r"a \overset{!}{\bmod} b", r"a \overset{!}{\operatorname{mod}} b", 2.0 * 0.278 - 2.0 * 0.167);
+    bmod_pad(r"a \mathbin{\bmod} b", r"a \mathbin{\operatorname{mod}} b", 2.0 * 0.278 - 2.0 * 0.222);
+    // \pmod folds 6mu and the Op mod's thin space before its argument
+    let pmod_inline = width(r"\pmod p", false) - width("(p)", false) - width(r"\operatorname{mod}", false);
+    assert!((pmod_inline - (0.44 + 0.33 + 0.167) * 32.0).abs() < 0.01, "pmod inline: {pmod_inline}");
+    let pmod_display = width(r"\pmod p", true) - width("(p)", true) - width(r"\operatorname{mod}", true);
+    assert!((pmod_display - (1.0 + 0.33 + 0.167) * 32.0).abs() < 0.01, "pmod display: {pmod_display}");
+    // \mod has Op spacing on both sides in addition to its kern and trailing 6mu
+    let mod_inline = width(r"x \mod b", false) - width("x", false) - width("b", false) - width(r"\operatorname{mod}", false);
+    assert!((mod_inline - (0.67 + 0.33 + 2.0 * 0.167) * 32.0).abs() < 0.01, "mod inline: {mod_inline}");
+    let mod_display = width(r"x \mod b", true) - width("x", true) - width("b", true) - width(r"\operatorname{mod}", true);
+    assert!((mod_display - (1.0 + 0.33 + 2.0 * 0.167) * 32.0).abs() < 0.01, "mod display: {mod_display}");
+    assert!((width(r"x \mod b", false) - width("x", false) - width(r"\mod b", false) - 0.167 * 32.0).abs() < 0.01);
+    assert!((width(r"\mod b", false) - width(r"\mod", false) - width("b", false) - 0.167 * 32.0).abs() < 0.01);
+    // Padded has no class for its neighbours, so a following unary Bin is demoted
+    assert_eq!(width(r"(\bmod -b)", false), width(r"(\bmod {-b})", false));
+    assert_eq!(width(r"\bmod -b", false), width(r"\bmod {-b}", false));
+    assert_eq!(width(r"a \bmod -b", false), width(r"a \bmod {-b}", false));
+    // \hat{\varkappa} sits low like \hat{\kappa}
+    let hat_varkappa = mddog::render::math::layout(&mut mddog::render::text::Fonts::new(), r"\hat{\varkappa}", 32.0, false);
+    let hat_kappa = mddog::render::math::layout(&mut mddog::render::text::Fonts::new(), r"\hat{\kappa}", 32.0, false);
+    assert!((hat_varkappa.asc - hat_kappa.asc).abs() < 0.01);
     // \mod doesn't swallow the next token, and \bmod acts as a binary operator before unary signs
     assert_eq!(width(r"a \equiv b \mod (-1)", false), width(r"a \equiv b \mod ({-1})", false));
     assert!((width(r"a \equiv b \mod \sin x", false) - width(r"a \equiv b \mod \sin", false) - width("x", false) - 0.167 * 32.0).abs() < 0.01);
-    assert_eq!(width(r"a \bmod -b", false), width(r"a \bmod {-b}", false));
     let prod_mod = mddog::render::math::layout(&mut mddog::render::text::Fonts::new(), r"a \equiv b \mod \prod_{i=1}^n p_i", 32.0, true);
     let prod_plain = mddog::render::math::layout(&mut mddog::render::text::Fonts::new(), r"\prod_{i=1}^n p_i", 32.0, true);
     assert!((prod_mod.asc - prod_plain.asc).abs() < 0.01 && (prod_mod.desc - prod_plain.desc).abs() < 0.01, "display limits on \\prod after \\mod");
