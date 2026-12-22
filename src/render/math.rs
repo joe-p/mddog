@@ -1297,7 +1297,8 @@ fn shift(b: &mut MBox, dx: f32, dy: f32) {
     }
 }
 
-/// TeX's space between two atom classes, in em. Script style drops all but the thin spaces around operators.
+/// TeX's space between two atom classes, in em. Script style drops all but the thin spaces around operators and
+/// between two Inner atoms.
 fn class_space(l: AtomClass, r: AtomClass, script: bool) -> f32 {
     use AtomClass::*;
     let (thin, med, thick) = (0.167, 0.222, 0.278);
